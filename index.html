@@ -1,79 +1,14 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>ExperienceLoop</title><link rel="stylesheet" href="styles.css">
-</head>
-<body>
-  <section id="publicFeedbackScreen" class="public-feedback-screen" hidden>
-    <div class="public-feedback-card">
-      <div class="brand">e <b>ExperienceLoop</b></div>
-      <p class="tagline">Every Smile Begins With Being Heard.</p>
-      <h1>How was your experience?</h1>
-      <p>Your honest feedback helps this business serve you better.</p>
-      <form id="publicFeedbackForm">
-        <label>Your name<input name="name" maxlength="120" required></label>
-        <label>Your email (optional)<input name="email" type="email" maxlength="254"></label>
-        <label>How would you rate your experience?
-          <select name="rating" required><option value="">Choose a rating</option><option value="5">5 — Excellent</option><option value="4">4 — Good</option><option value="3">3 — Okay</option><option value="2">2 — Needs improvement</option><option value="1">1 — Poor</option></select>
-        </label>
-        <label>Tell us what happened<textarea name="message" minlength="3" maxlength="3000" required></textarea></label>
-        <button type="submit" id="publicSubmit">Send feedback</button>
-        <p id="publicMessage" class="message" role="status"></p>
-      </form>
-      <small>Feedback is shared with the business so it can understand and improve your experience.</small>
-    </div>
-  </section>
-
-  <section id="authScreen" class="auth-screen">
-    <div class="auth-card">
-      <div class="brand">e <b>ExperienceLoop</b></div>
-      <p class="tagline">Every Smile Begins With Being Heard.</p>
-      <h1 id="authTitle">Welcome back</h1>
-      <p id="authHint">Sign in to manage your customer experience.</p>
-      <form id="authForm">
-        <label>Email<input name="email" type="email" autocomplete="email" required></label>
-        <label>Password<input name="password" type="password" minlength="6" autocomplete="current-password" required></label>
-        <label id="businessNameWrap" hidden>Business name<input name="businessName" autocomplete="organization"></label>
-        <button id="authSubmit" type="submit">Sign in</button>
-      </form>
-      <p class="auth-switch"><span id="switchText">New to ExperienceLoop?</span> <button type="button" class="link-button" id="switchMode">Create account</button></p>
-      <p id="authMessage" class="message" role="status"></p>
-    </div>
-  </section>
-
-  <div id="appShell" hidden>
-    <aside><div class="brand">e <b>ExperienceLoop</b></div><p class="muted">CUSTOMER EXPERIENCE STUDIO</p>
-      <nav><a class="active" href="#home">◫ &nbsp; Overview</a><a href="#cases">♡ &nbsp; Recovery cases</a><a href="#feedback">✧ &nbsp; Feedback</a><a href="#insights">☼ &nbsp; Insights</a></nav>
-      <div class="aside-bottom">Made with care ♡</div>
-    </aside>
-    <main id="home">
-      <header><div><small id="businessLabel">YOUR BUSINESS AT A GLANCE</small><h1>A little care goes a long way. <span>✦</span></h1><p>Here's how your customers are feeling today.</p></div><div class="header-actions"><button id="add">＋ Add feedback</button><button id="signOut" class="secondary">Sign out</button></div></header>
-      <section class="hero"><small>A MOMENT OF APPRECIATION</small><h2>Every smile begins<br>with being heard. <span>♡</span></h2><p>Listen with care. Learn with kindness. Make every experience better.</p></section>
-      <section class="stats">
-        <article><small>Feedback received</small><strong id="fc">0</strong><em>Saved in your account</em></article>
-        <article><small>Need a little care</small><strong id="oc">0</strong><em>Open customer concerns</em></article>
-        <article><small>Resolved with care</small><strong id="rc">0</strong><em>Resolved cases</em></article>
-        <article><small>Positive experiences</small><strong id="positive">—</strong><em>Based on rated feedback</em></article>
-      </section>
-      <div class="columns">
-        <section class="panel" id="cases"><h3>People who need a little care</h3><p>Every concern is a chance to make things better.</p><div class="toolbar"><select id="caseStatusFilter" aria-label="Filter cases"><option value="active">Active cases</option><option value="all">All cases</option><option value="open">Open</option><option value="in_progress">In progress</option><option value="waiting_customer">Waiting for customer</option><option value="resolved">Resolved</option></select></div><div id="caseList"><p class="empty">No cases yet.</p></div><p class="hint">A kind response can turn a difficult moment around.</p></section>
-        <section class="panel" id="insights"><h3>Experience pulse</h3><p>Your feedback summary.</p><div class="score" id="score">— <span>★★★★★</span></div><p id="ratingHint">Add rated feedback to see your average.</p><div id="ratingBreakdown"></div><blockquote><b>✦ A gentle reminder</b><br>Listen carefully, resolve concerns, and confirm with customers.</blockquote></section>
-      </div>
-      <section class="panel share-panel" id="shareFeedback"><h3>Invite customers to share feedback</h3><p>Share this private feedback link with customers after their visit.</p><div class="share-row"><input id="publicFeedbackUrl" readonly aria-label="Customer feedback link"><button id="copyFeedbackUrl" type="button">Copy link</button></div><p class="share-note">Anyone with this link can submit feedback for this business. Do not post it where spam is likely.</p></section>
-      <section class="panel" id="feedback"><h3>Customer feedback</h3><p>Every voice matters. Search and filter the feedback you have received.</p><div class="toolbar"><input id="feedbackSearch" type="search" placeholder="Search name or feedback…" aria-label="Search feedback"><select id="feedbackRatingFilter" aria-label="Filter by rating"><option value="all">All ratings</option><option value="5">5 stars</option><option value="4">4 stars</option><option value="3">3 stars</option><option value="2">2 stars</option><option value="1">1 star</option><option value="none">No rating</option></select><select id="feedbackSentimentFilter" aria-label="Filter by sentiment"><option value="all">All sentiment</option><option value="positive">Positive</option><option value="neutral">Neutral</option><option value="negative">Negative</option></select></div><div id="feedbackList"><p class="empty">No feedback saved yet.</p></div></section>
-      <section class="panel insights-panel" id="insightsDetails"><h3>Insights that help you improve</h3><p>Patterns calculated from your real customer feedback.</p><div class="insight-grid"><article><small>Average rating</small><strong id="insightAverage">—</strong></article><article><small>Low ratings (1–2)</small><strong id="lowRatings">0</strong></article><article><small>Feedback this month</small><strong id="monthFeedback">0</strong></article><article><small>Resolution rate</small><strong id="resolutionRate">—</strong></article></div><h4>What customers are telling you</h4><div id="insightThemes" class="theme-list"><p class="empty">More feedback will reveal useful patterns.</p></div><h4>Suggested next steps</h4><div id="improvementActions" class="action-list"><p class="empty">Suggestions appear as feedback is received.</p></div></section>
-      <footer>Every Smile Begins With Being Heard. ♡ <small>Connected to your ExperienceLoop account</small></footer>
-    </main>
-  </div>
-  <div id="modal" class="modal" hidden><form id="feedbackForm"><button type="button" id="close" class="x">×</button><small>LISTEN WITH CARE</small><h2>Add customer feedback</h2>
-    <label>Customer name<input name="name" required maxlength="120"></label>
-    <label>What did they share?<textarea name="message" required maxlength="5000"></textarea></label>
-    <label>Rating<select name="rating"><option value="">Not provided</option><option value="5">5 — Excellent</option><option value="4">4 — Good</option><option value="3">3 — Okay</option><option value="2">2 — Needs improvement</option><option value="1">1 — Poor</option></select></label>
-    <label>Follow-up status<select name="status"><option value="open">Needs attention</option><option value="waiting_customer">Waiting for customer</option><option value="resolved">Already resolved</option></select></label>
-    <button type="submit">Save feedback</button><p id="feedbackMessage" class="message" role="status"></p>
-  </form></div>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="config.js"></script>
-  <script src="app.js"></script>
-</body></html>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ExperienceLoop — Customer Experience Studio</title><link rel="stylesheet" href="styles.css"></head><body>
+<section id="publicFeedbackScreen" class="public-feedback-screen" hidden><div class="public-feedback-card"><div class="brand">✦ <b>ExperienceLoop</b></div><p class="tagline">Every Smile Begins With Being Heard.</p><h1>How was your experience?</h1><p>Your honest feedback helps this business serve you better.</p><form id="publicFeedbackForm"><label>Your name<input name="name" maxlength="120" required></label><label>Your email (optional)<input name="email" type="email" maxlength="254"></label><label>Your rating<select name="rating" required><option value="">Choose a rating</option><option value="5">5 — Excellent</option><option value="4">4 — Good</option><option value="3">3 — Okay</option><option value="2">2 — Needs improvement</option><option value="1">1 — Poor</option></select></label><label>Tell us what happened<textarea name="message" minlength="3" maxlength="3000" required></textarea></label><button id="publicSubmit">Send feedback</button><p id="publicMessage" class="message" role="status"></p></form><small>Feedback is shared with the business so it can understand and improve your experience.</small></div></section>
+<section id="authScreen" class="auth-screen"><div class="auth-card"><div class="brand">✦ <b>ExperienceLoop</b></div><p class="tagline">Every Smile Begins With Being Heard.</p><h1 id="authTitle">Welcome back</h1><p id="authHint">Sign in to manage your customer experience.</p><form id="authForm"><label>Email<input name="email" type="email" autocomplete="email" required></label><label>Password<input name="password" type="password" minlength="6" required></label><label id="businessNameWrap" hidden>Business name<input name="businessName"></label><button id="authSubmit">Sign in</button></form><p class="auth-switch"><span id="switchText">New to ExperienceLoop?</span> <button type="button" class="link-button" id="switchMode">Create account</button></p><p id="authMessage" class="message" role="status"></p></div></section>
+<div id="appShell" hidden><aside><div class="brand">✦ <b>ExperienceLoop</b></div><p class="muted">CUSTOMER EXPERIENCE STUDIO</p><nav id="mainNav"><a href="#overview" data-page="overview" class="active">◫ &nbsp; Overview</a><a href="#feedback" data-page="feedback">✧ &nbsp; Feedback</a><a href="#cases" data-page="cases">♡ &nbsp; Recovery cases</a><a href="#customers" data-page="customers">♙ &nbsp; Customers</a><a href="#insights" data-page="insights">☼ &nbsp; Insights</a><a href="#settings" data-page="settings">⚙ &nbsp; Settings</a></nav><div class="aside-bottom">Made with care ♡</div></aside>
+<main><header><div><small id="businessLabel">YOUR BUSINESS</small><h1 id="pageTitle">Overview</h1><p id="pageSubtitle">Here's how your customers are feeling.</p></div><div class="header-actions"><button id="add">＋ Add feedback</button><button id="signOut" class="secondary">Sign out</button></div></header>
+<section class="page active" id="page-overview"><section class="hero"><small>A MOMENT OF APPRECIATION</small><h2>Every smile begins<br>with being heard. <span>♡</span></h2><p>Listen with care. Learn with kindness. Make every experience better.</p></section><section class="stats"><article><small>Feedback received</small><strong id="fc">0</strong><em>Saved in your account</em></article><article><small>Need a little care</small><strong id="oc">0</strong><em>Open customer concerns</em></article><article><small>Resolved with care</small><strong id="rc">0</strong><em>Resolved cases</em></article><article><small>Positive experiences</small><strong id="positive">—</strong><em>Rated 4 or 5 stars</em></article></section><div class="columns"><section class="panel"><div class="section-head"><div><h3>Recent recovery cases</h3><p>Keep every promise moving forward.</p></div><button class="secondary small" data-go="cases">View all</button></div><div id="overviewCases"></div></section><section class="panel"><h3>Experience pulse</h3><p>Your customer rating summary.</p><div class="score" id="score">— <span>★★★★★</span></div><p id="ratingHint">Add rated feedback to see your average.</p><div id="ratingBreakdown"></div></section></div><section class="panel"><h3>Invite customers to share feedback</h3><p>Share this private feedback link after a visit or service.</p><div class="share-row"><input id="publicFeedbackUrl" readonly><button id="copyFeedbackUrl">Copy link</button></div><p class="share-note">Anyone with this link can submit feedback for this business. Keep it private to reduce spam.</p></section></section>
+<section class="page" id="page-feedback"><section class="panel"><h3>Customer feedback</h3><p>Every voice matters. Search and filter the feedback you have received.</p><div class="toolbar"><input id="feedbackSearch" type="search" placeholder="Search name or feedback…"><select id="feedbackRatingFilter"><option value="all">All ratings</option><option value="5">5 stars</option><option value="4">4 stars</option><option value="3">3 stars</option><option value="2">2 stars</option><option value="1">1 star</option><option value="none">No rating</option></select><select id="feedbackSentimentFilter"><option value="all">All sentiment</option><option value="positive">Positive</option><option value="neutral">Neutral</option><option value="negative">Negative</option></select></div><div id="feedbackList"></div></section></section>
+<section class="page" id="page-cases"><section class="panel"><h3>Recovery cases</h3><p>Track concerns from first response through resolution.</p><div class="toolbar"><select id="caseStatusFilter"><option value="active">Active cases</option><option value="all">All cases</option><option value="open">Open</option><option value="in_progress">In progress</option><option value="waiting_customer">Waiting for customer</option><option value="resolved">Resolved</option></select><select id="casePriorityFilter"><option value="all">All priorities</option><option value="urgent">Urgent</option><option value="high">High</option><option value="normal">Normal</option><option value="low">Low</option></select></div><div id="caseList"></div></section></section>
+<section class="page" id="page-customers"><section class="panel"><h3>Customer directory</h3><p>Customers who have shared feedback with your business.</p><div class="toolbar"><input id="customerSearch" type="search" placeholder="Search customers…"></div><div id="customerList"></div></section></section>
+<section class="page" id="page-insights"><section class="panel"><h3>Insights that help you improve</h3><p>Patterns calculated from feedback saved in your account.</p><div class="insight-grid"><article><small>Average rating</small><strong id="insightAverage">—</strong></article><article><small>Low ratings (1–2)</small><strong id="lowRatings">0</strong></article><article><small>Feedback this month</small><strong id="monthFeedback">0</strong></article><article><small>Resolution rate</small><strong id="resolutionRate">—</strong></article></div><h4>What customers are telling you</h4><div id="insightThemes" class="theme-list"></div><h4>Suggested next steps</h4><div id="improvementActions" class="action-list"></div></section></section>
+<section class="page" id="page-settings"><section class="panel"><h3>Business settings</h3><p>Update the business details used in your ExperienceLoop workspace.</p><form id="settingsForm" class="settings-form"><label>Business name<input name="name" required maxlength="140"></label><label>Timezone<input name="timezone" placeholder="Asia/Kolkata" required></label><button type="submit">Save settings</button><p id="settingsMessage" class="message" role="status"></p></form><div class="setting-divider"></div><h4>Customer feedback link</h4><p>Share the same link with customers to collect private feedback.</p><div class="share-row"><input id="settingsFeedbackUrl" readonly><button id="copySettingsUrl" type="button" class="secondary">Copy link</button></div></section><section class="panel"><h3>Account</h3><p>Your business data is available only to signed-in users permitted by your Supabase access policies.</p><button id="settingsSignOut" class="secondary">Sign out</button></section></section>
+<footer>Every Smile Begins With Being Heard. ♡ <small>Connected to your ExperienceLoop account</small></footer></main></div>
+<div id="modal" class="modal" hidden><form id="feedbackForm"><button type="button" id="close" class="x">×</button><small>LISTEN WITH CARE</small><h2>Add customer feedback</h2><label>Customer name<input name="name" required maxlength="120"></label><label>What did they share?<textarea name="message" required maxlength="5000"></textarea></label><label>Rating<select name="rating"><option value="">Not provided</option><option value="5">5 — Excellent</option><option value="4">4 — Good</option><option value="3">3 — Okay</option><option value="2">2 — Needs improvement</option><option value="1">1 — Poor</option></select></label><label>Case status<select name="status"><option value="open">Needs attention</option><option value="waiting_customer">Waiting for customer</option><option value="resolved">Already resolved</option><option value="none">Save feedback only</option></select></label><label>Category<select name="category"><option value="general">General</option><option value="service">Service</option><option value="staff">Staff</option><option value="waiting">Waiting time</option><option value="quality">Quality</option><option value="billing">Pricing / billing</option></select></label><button type="submit">Save feedback</button><p id="feedbackMessage" class="message" role="status"></p></form></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="config.js"></script><script src="app.js"></script></body></html>

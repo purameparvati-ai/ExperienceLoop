@@ -1,298 +1,34 @@
-const $ = (s) => document.querySelector(s);
+const $ = s => document.querySelector(s);
 const client = window.supabaseClient;
-if (!client) {
-  alert("Supabase config is missing. Check config.js and refresh.");
-  throw new Error("Supabase client not configured");
-}
-let mode = "signin";
-let business = null;
-
-function message(el, text, error = false) {
-  el.textContent = text;
-  el.classList.toggle("error", error);
-}
-function setMode(next) {
-  mode = next;
-  $("#authTitle").textContent = mode === "signup" ? "Create your account" : "Welcome back";
-  $("#authHint").textContent = mode === "signup" ? "Start listening to your customers." : "Sign in to manage your customer experience.";
-  $("#authSubmit").textContent = mode === "signup" ? "Create account" : "Sign in";
-  $("#businessNameWrap").hidden = mode !== "signup";
-  $("#switchText").textContent = mode === "signup" ? "Already have an account?" : "New to ExperienceLoop?";
-  $("#switchMode").textContent = mode === "signup" ? "Sign in" : "Create account";
-  $("#authForm").elements.password.autocomplete = mode === "signup" ? "new-password" : "current-password";
-  message($("#authMessage"), "");
-}
-$("#switchMode").addEventListener("click", () => setMode(mode === "signup" ? "signin" : "signup"));
-
-$("#authForm").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const form = new FormData(event.currentTarget);
-  const email = String(form.get("email")).trim();
-  const password = String(form.get("password"));
-  const businessName = String(form.get("businessName") || "").trim();
-  const submit = $("#authSubmit");
-  submit.disabled = true;
-  message($("#authMessage"), mode === "signup" ? "Creating account…" : "Signing in…");
-  try {
-    if (mode === "signup") {
-      if (!businessName) throw new Error("Please enter your business name.");
-      const { data, error } = await client.auth.signUp({ email, password });
-      if (error) throw error;
-      if (!data.session) {
-        message($("#authMessage"), "Account created. Check your email to confirm it, then return here and sign in.");
-        return;
-      }
-      await ensureBusiness(data.user, businessName);
-    } else {
-      const { error } = await client.auth.signInWithPassword({ email, password });
-      if (error) throw error;
-    }
-    await showApp();
-  } catch (error) {
-    message($("#authMessage"), error.message || "Something went wrong.", true);
-  } finally {
-    submit.disabled = false;
-  }
-});
-
-async function ensureBusiness(user, requestedName) {
-  const { data, error } = await client.from("businesses").select("*").eq("owner_id", user.id).limit(1).maybeSingle();
-  if (error) throw error;
-  if (data) { business = data; return; }
-  const name = requestedName || user.user_metadata?.business_name || user.email?.split("@")[0] || "My business";
-  const { data: created, error: createError } = await client.from("businesses")
-    .insert({ owner_id: user.id, name, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" })
-    .select().single();
-  if (createError) throw createError;
-  business = created;
-}
-async function showApp() {
-  const { data: { user }, error } = await client.auth.getUser();
-  if (error || !user) return showAuth();
-  await ensureBusiness(user);
-  $("#authScreen").hidden = true;
-  $("#appShell").hidden = false;
-  $("#businessLabel").textContent = business.name.toUpperCase();
-  const publicUrl = `${location.origin}${location.pathname}?feedback=${encodeURIComponent(business.feedback_slug)}`;
-  $("#publicFeedbackUrl").value = publicUrl;
-  await loadDashboard();
-}
-function showAuth() {
-  $("#appShell").hidden = true;
-  $("#authScreen").hidden = false;
-}
-let feedbackCache = [];
-let casesCache = [];
-async function loadDashboard() {
-  const [feedbackResult, casesResult, resolvedResult] = await Promise.all([
-    client.from("experience_feedback").select("id,rating,message,sentiment,created_at,customer_id,customer_profiles(display_name)").eq("business_id", business.id).order("created_at", { ascending: false }).limit(500),
-    client.from("experience_cases").select("id,title,description,status,priority,category,resolution_notes,created_at,resolved_at,customer_id,feedback_id,customer_profiles(display_name)").eq("business_id", business.id).order("created_at", { ascending: false }).limit(500),
-    client.from("experience_cases").select("id", { count: "exact", head: true }).eq("business_id", business.id).eq("status", "resolved")
-  ]);
-  if (feedbackResult.error) throw feedbackResult.error;
-  if (casesResult.error) throw casesResult.error;
-  if (resolvedResult.error) throw resolvedResult.error;
-  feedbackCache = feedbackResult.data || [];
-  casesCache = casesResult.data || [];
-  const active = casesCache.filter(c => c.status !== "resolved");
-  const rated = feedbackCache.filter(x => Number.isFinite(Number(x.rating)) && x.rating !== null);
-  const avg = rated.length ? rated.reduce((sum, x) => sum + Number(x.rating), 0) / rated.length : null;
-  const positive = rated.length ? Math.round(rated.filter(x => Number(x.rating) >= 4).length / rated.length * 100) : null;
-  $("#fc").textContent = feedbackCache.length;
-  $("#oc").textContent = active.length;
-  $("#rc").textContent = resolvedResult.count || 0;
-  $("#positive").textContent = positive === null ? "—" : `${positive}%`;
-  $("#score").innerHTML = avg === null ? "—" : `${avg.toFixed(1)} <span>★★★★★</span>`;
-  $("#ratingHint").textContent = rated.length ? `${rated.length} rated responses` : "Add rated feedback to see your average.";
-  renderRatingBreakdown(rated);
-  renderCases();
-  renderFeedback();
-  renderInsights(rated, resolvedResult.count || 0);
-}
-function safeText(value) { return String(value ?? ""); }
-function renderCases() {
-  const list = $("#caseList"); list.replaceChildren();
-  const filter = $("#caseStatusFilter")?.value || "active";
-  const rows = casesCache.filter(c => filter === "all" || (filter === "active" ? c.status !== "resolved" : c.status === filter));
-  if (!rows.length) { list.innerHTML = '<p class="empty">No cases match this filter.</p>'; return; }
-  rows.forEach(item => {
-    const row = document.createElement("div"); row.className = "case";
-    const info = document.createElement("div"), title = document.createElement("b"), desc = document.createElement("p"), meta = document.createElement("small");
-    title.textContent = item.title || "Customer concern";
-    desc.textContent = item.description || "No description provided.";
-    meta.textContent = `${item.customer_profiles?.display_name || "Customer"} · ${new Date(item.created_at).toLocaleString()} · ${item.status.replaceAll("_", " ")}`;
-    const priority = document.createElement("span"); priority.className = `priority ${item.priority === "high" || item.priority === "urgent" ? "high" : ""}`; priority.textContent = `${item.priority || "normal"} priority`;
-    info.append(title, desc, meta, priority);
-    if (item.resolution_notes) { const note = document.createElement("p"); note.className = "detail-note"; note.textContent = `Resolution note: ${item.resolution_notes}`; info.append(note); }
-    const actions = document.createElement("div"); actions.className = "case-actions";
-    const status = document.createElement("select");
-    [["open","Open"],["in_progress","In progress"],["waiting_customer","Waiting for customer"],["resolved","Resolved"]].forEach(([v,l])=>{const o=document.createElement("option");o.value=v;o.textContent=l;status.append(o);}); status.value=item.status;
-    status.setAttribute("aria-label", `Status for ${item.title}`);
-    status.addEventListener("change", () => updateCase(item, {status:status.value, ...(status.value === "resolved" ? {resolved_at:new Date().toISOString()} : {resolved_at:null})}, status));
-    const noteBtn = document.createElement("button"); noteBtn.type="button"; noteBtn.className="resolve"; noteBtn.textContent="Add resolution note";
-    noteBtn.addEventListener("click", async()=>{const note=prompt("Add an internal resolution / follow-up note:",item.resolution_notes||"");if(note===null)return;await updateCase(item,{resolution_notes:note.trim()});});
-    actions.append(status,noteBtn); row.append(info,actions); list.append(row);
-  });
-}
-async function updateCase(item, patch, control) {
-  if (control) control.disabled = true;
-  try {
-    const {error}=await client.from("experience_cases").update(patch).eq("id",item.id).eq("business_id",business.id);
-    if(error)throw error;
-    await loadDashboard();
-  } catch(error) { alert(`Could not update case: ${error.message}`); if(control)control.disabled=false; }
-}
-function renderFeedback() {
-  const list=$("#feedbackList"); list.replaceChildren();
-  const q=( $("#feedbackSearch")?.value || "").trim().toLowerCase();
-  const rating=$("#feedbackRatingFilter")?.value || "all";
-  const sentiment=$("#feedbackSentimentFilter")?.value || "all";
-  const rows=feedbackCache.filter(item=>{
-    const name=item.customer_profiles?.display_name||"Customer";
-    const matchesText=!q || `${name} ${item.message||""}`.toLowerCase().includes(q);
-    const matchesRating=rating==="all" || (rating==="none" ? item.rating===null : Number(item.rating)===Number(rating));
-    const matchesSentiment=sentiment==="all" || item.sentiment===sentiment;
-    return matchesText&&matchesRating&&matchesSentiment;
-  });
-  if(!rows.length){list.innerHTML='<p class="empty">No feedback matches your search or filters.</p>';return;}
-  rows.forEach(item=>{
-    const box=document.createElement("article");box.className="feedback-item";
-    const top=document.createElement("div");top.className="feedback-top";
-    const name=document.createElement("b");name.textContent=item.customer_profiles?.display_name||"Customer";
-    const rating=document.createElement("strong");rating.textContent=item.rating?`${item.rating}/5` : "No rating";
-    top.append(name,rating);
-    const quote=document.createElement("p");quote.textContent=item.message||"No written comment.";
-    const meta=document.createElement("small");meta.textContent=`${item.sentiment||"Sentiment not classified"} · ${new Date(item.created_at).toLocaleString()}`;
-    box.append(top,quote,meta);list.append(box);
-  });
-}
-function renderRatingBreakdown(rated) {
-  const host=$("#ratingBreakdown");host.replaceChildren();
-  for(let n=5;n>=1;n--){const count=rated.filter(x=>Number(x.rating)===n).length;const line=document.createElement("div");line.className="bar";const label=document.createElement("span");label.textContent=`${n} ★`;const track=document.createElement("i");track.style.width=`${rated.length?count/rated.length*100:0}%`;track.style.flex="1";track.style.background=`linear-gradient(90deg,#d9a184 ${rated.length?count/rated.length*100:0}%,#f3eee8 0)`;const amount=document.createElement("b");amount.textContent=String(count);line.append(label,track,amount);host.append(line);}
-}
-function renderInsights(rated, resolvedCount) {
-  const avg=rated.length?rated.reduce((s,x)=>s+Number(x.rating),0)/rated.length:null;
-  const low=rated.filter(x=>Number(x.rating)<=2).length;
-  const start=new Date();start.setDate(1);start.setHours(0,0,0,0);
-  $("#insightAverage").textContent=avg===null?"—":avg.toFixed(1)+"/5";
-  $("#lowRatings").textContent=low;
-  $("#monthFeedback").textContent=feedbackCache.filter(x=>new Date(x.created_at)>=start).length;
-  $("#resolutionRate").textContent=casesCache.length?`${Math.round(resolvedCount/casesCache.length*100)}%`:"—";
-  const themes=[{label:"Service speed / waiting",terms:["slow","wait","waiting","delay","late"]},{label:"Staff behaviour",terms:["rude","staff","behaviour","behavior","polite","friendly"]},{label:"Quality / outcome",terms:["quality","poor","damaged","wrong","result","work"]},{label:"Communication",terms:["communication","response","reply","inform","update"]},{label:"Pricing / billing",terms:["price","cost","charge","bill","refund","payment"]}];
-  const scored=themes.map(t=>({label:t.label,count:feedbackCache.filter(f=>t.terms.some(w=>(f.message||"").toLowerCase().includes(w))).length})).filter(t=>t.count).sort((a,b)=>b.count-a.count);
-  const themeHost=$("#insightThemes");themeHost.replaceChildren();
-  if(!scored.length){themeHost.innerHTML='<p class="empty">No repeated themes detected yet. As customers share more detail, patterns will appear here.</p>';}
-  else scored.forEach(t=>{const line=document.createElement("div");line.className="theme-row";const l=document.createElement("span");l.textContent=t.label;const c=document.createElement("b");c.textContent=`${t.count} mention${t.count===1?"":"s"}`;line.append(l,c);themeHost.append(line);});
-  const actions=[];
-  if(low)actions.push(`Review the ${low} low-rated experience${low===1?"":"s"} and contact those customers with a clear recovery plan.`);
-  if(scored[0])actions.push(`Start with “${scored[0].label}”: it appears most often in written feedback. Check whether a process or shift is causing it.`);
-  const unresolved=casesCache.filter(c=>c.status!=="resolved").length;
-  if(unresolved)actions.push(`You have ${unresolved} unresolved case${unresolved===1?"":"s"}. Assign an owner and update each customer on the next step.`);
-  if(!actions.length)actions.push("Keep inviting honest feedback and record the action taken after each concern. More data will make these recommendations more specific.");
-  const actionHost=$("#improvementActions");actionHost.replaceChildren();actions.forEach(a=>{const p=document.createElement("p");p.textContent="✦ "+a;actionHost.append(p);});
-}
-$("#caseStatusFilter").addEventListener("change",renderCases);
-["#feedbackSearch","#feedbackRatingFilter","#feedbackSentimentFilter"].forEach(sel=>$(sel).addEventListener(sel==="#feedbackSearch"?"input":"change",renderFeedback));
-
-$("#add").addEventListener("click", () => { $("#modal").hidden = false; });
-$("#close").addEventListener("click", () => { $("#modal").hidden = true; });
-$("#modal").addEventListener("click", e => { if (e.target === $("#modal")) $("#modal").hidden = true; });
-$("#feedbackForm").addEventListener("submit", async event => {
-  event.preventDefault();
-  const formElement = event.currentTarget;
-  const form = new FormData(formElement);
-  const name = String(form.get("name")).trim();
-  const messageText = String(form.get("message")).trim();
-  const rating = form.get("rating") ? Number(form.get("rating")) : null;
-  const status = String(form.get("status"));
-  const submit = event.currentTarget.querySelector('button[type="submit"]');
-  submit.disabled = true; message($("#feedbackMessage"), "Saving feedback…");
-  try {
-    const { data: customer, error: customerError } = await client.from("customer_profiles")
-      .insert({ business_id: business.id, display_name: name }).select("id").single();
-    if (customerError) throw customerError;
-    const { data: feedback, error: feedbackError } = await client.from("experience_feedback")
-      .insert({ business_id: business.id, customer_id: customer.id, channel: "manual", rating, message: messageText }).select("id").single();
-    if (feedbackError) throw feedbackError;
-    if (status !== "resolved") {
-      const { error: caseError } = await client.from("experience_cases").insert({
-        business_id: business.id, customer_id: customer.id, feedback_id: feedback.id,
-        title: `Follow-up: ${name}`, description: messageText,
-        status: status === "waiting_customer" ? "waiting_customer" : "open"
-      });
-      if (caseError) throw caseError;
-    } else {
-      const { error: caseError } = await client.from("experience_cases").insert({
-        business_id: business.id, customer_id: customer.id, feedback_id: feedback.id,
-        title: `Feedback from ${name}`, description: messageText, status: "resolved", resolved_at: new Date().toISOString()
-      });
-      if (caseError) throw caseError;
-    }
-    formElement.reset(); $("#modal").hidden = true; message($("#feedbackMessage"), "");
-    await loadDashboard();
-  } catch (error) {
-    message($("#feedbackMessage"), error.message || "Could not save feedback.", true);
-  } finally { submit.disabled = false; }
-});
-
-async function showPublicFeedback() {
-  $("#publicFeedbackScreen").hidden = false;
-  $("#authScreen").hidden = true;
-  $("#appShell").hidden = true;
-  const slug = new URLSearchParams(location.search).get("feedback");
-  if (!slug) {
-    message($("#publicMessage"), "This feedback link is incomplete.", true);
-    $("#publicSubmit").disabled = true;
-    return;
-  }
-  $("#publicFeedbackForm").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const payload = {
-      slug,
-      name: String(form.get("name") || "").trim(),
-      email: String(form.get("email") || "").trim() || null,
-      rating: Number(form.get("rating")),
-      message: String(form.get("message") || "").trim()
-    };
-    const button = $("#publicSubmit");
-    button.disabled = true;
-    message($("#publicMessage"), "Sending your feedback…");
-    try {
-      const { data, error } = await client.functions.invoke("public-feedback", { body: payload });
-      if (error) throw error;
-      if (!data?.ok) throw new Error(data?.error || "Feedback could not be submitted.");
-      $("#publicFeedbackForm").reset();
-      message($("#publicMessage"), "Thank you. Your feedback has been shared with the business.");
-      $("#publicFeedbackForm").querySelectorAll("input,textarea,select,button").forEach(el => el.disabled = true);
-    } catch (error) {
-      message($("#publicMessage"), error.message || "Could not send feedback. Please try again.", true);
-      button.disabled = false;
-    }
-  }, { once: true });
-}
-$("#copyFeedbackUrl").addEventListener("click", async () => {
-  const field = $("#publicFeedbackUrl");
-  try {
-    await navigator.clipboard.writeText(field.value);
-    $("#copyFeedbackUrl").textContent = "Copied!";
-    setTimeout(() => $("#copyFeedbackUrl").textContent = "Copy link", 1800);
-  } catch {
-    field.select();
-    document.execCommand("copy");
-    $("#copyFeedbackUrl").textContent = "Copied!";
-  }
-});
-
-$("#signOut").addEventListener("click", async () => { await client.auth.signOut(); business = null; showAuth(); });
-client.auth.onAuthStateChange((_event, session) => { if (!session) showAuth(); });
-(async () => {
-  if (new URLSearchParams(location.search).has("feedback")) {
-    await showPublicFeedback();
-    return;
-  }
-  const { data: { session } } = await client.auth.getSession();
-  if (session) {
-    try { await showApp(); } catch (error) { alert(`Could not load your business: ${error.message}`); }
-  } else showAuth();
-})();
+if (!client) { alert('Supabase config is missing. Keep your existing config.js beside index.html.'); throw new Error('Supabase client not configured'); }
+let mode='signin', business=null, feedbackCache=[], casesCache=[], customersCache=[];
+const pageInfo={overview:['Overview',"Here's how your customers are feeling."],feedback:['Customer feedback','Every voice matters. Review and follow up on what customers share.'],cases:['Recovery cases','Track concerns from first response through resolution.'],customers:['Customers','Understand each customer’s feedback history.'],insights:['Experience insights','Find recurring themes and practical next steps.'],settings:['Settings','Manage your business workspace.']};
+function say(el,text,error=false){el.textContent=text;el.classList.toggle('error',error)}
+function esc(s){return String(s??'')}
+function setMode(next){mode=next;$('#authTitle').textContent=mode==='signup'?'Create your account':'Welcome back';$('#authHint').textContent=mode==='signup'?'Start listening to your customers.':'Sign in to manage your customer experience.';$('#authSubmit').textContent=mode==='signup'?'Create account':'Sign in';$('#businessNameWrap').hidden=mode!=='signup';$('#switchText').textContent=mode==='signup'?'Already have an account?':'New to ExperienceLoop?';$('#switchMode').textContent=mode==='signup'?'Sign in':'Create account';say($('#authMessage'),'')}
+$('#switchMode').addEventListener('click',()=>setMode(mode==='signup'?'signin':'signup'));
+$('#authForm').addEventListener('submit',async e=>{e.preventDefault();const f=new FormData(e.currentTarget),email=String(f.get('email')).trim(),password=String(f.get('password')),name=String(f.get('businessName')||'').trim(),btn=$('#authSubmit');btn.disabled=true;say($('#authMessage'),mode==='signup'?'Creating account…':'Signing in…');try{if(mode==='signup'){if(!name)throw Error('Please enter your business name.');const {data,error}=await client.auth.signUp({email,password,options:{data:{business_name:name}}});if(error)throw error;if(!data.session){say($('#authMessage'),'Account created. Check your email to confirm it, then sign in.');return}await ensureBusiness(data.user,name)}else{const {error}=await client.auth.signInWithPassword({email,password});if(error)throw error}await showApp()}catch(err){say($('#authMessage'),err.message||'Something went wrong.',true)}finally{btn.disabled=false}});
+async function ensureBusiness(user,name){const {data,error}=await client.from('businesses').select('*').eq('owner_id',user.id).limit(1).maybeSingle();if(error)throw error;if(data){business=data;return}const {data:created,error:e}=await client.from('businesses').insert({owner_id:user.id,name:name||user.user_metadata?.business_name||user.email.split('@')[0],timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC'}).select().single();if(e)throw e;business=created}
+function setPage(page){if(!pageInfo[page])page='overview';document.querySelectorAll('.page').forEach(x=>x.classList.toggle('active',x.id===`page-${page}`));document.querySelectorAll('#mainNav a').forEach(x=>x.classList.toggle('active',x.dataset.page===page));$('#pageTitle').textContent=pageInfo[page][0];$('#pageSubtitle').textContent=pageInfo[page][1];if(location.hash!==`#${page}`)history.replaceState(null,'',`#${page}`)}
+$('#mainNav').addEventListener('click',e=>{const a=e.target.closest('a[data-page]');if(a){e.preventDefault();setPage(a.dataset.page)}});document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=>setPage(b.dataset.go)));
+async function showApp(){const {data:{user},error}=await client.auth.getUser();if(error||!user)return showAuth();await ensureBusiness(user);$('#authScreen').hidden=true;$('#appShell').hidden=false;$('#businessLabel').textContent=business.name.toUpperCase();const url=publicUrl();$('#publicFeedbackUrl').value=url;$('#settingsFeedbackUrl').value=url;$('#settingsForm').elements.name.value=business.name||'';$('#settingsForm').elements.timezone.value=business.timezone||'Asia/Kolkata';setPage(location.hash.slice(1)||'overview');await loadDashboard()}
+function publicUrl(){return `${location.origin}${location.pathname}?feedback=${encodeURIComponent(business.feedback_slug)}`}
+function showAuth(){$('#appShell').hidden=true;$('#authScreen').hidden=false}
+async function loadDashboard(){const [fr,cr,ur]=await Promise.all([client.from('experience_feedback').select('id,rating,message,sentiment,created_at,customer_id,customer_profiles(display_name,email)').eq('business_id',business.id).order('created_at',{ascending:false}).limit(1000),client.from('experience_cases').select('id,title,description,status,priority,category,resolution_notes,created_at,resolved_at,customer_id,feedback_id,customer_profiles(display_name)').eq('business_id',business.id).order('created_at',{ascending:false}).limit(1000),client.from('customer_profiles').select('id,display_name,email,created_at').eq('business_id',business.id).order('created_at',{ascending:false}).limit(1000)]);if(fr.error)throw fr.error;if(cr.error)throw cr.error;if(ur.error)throw ur.error;feedbackCache=fr.data||[];casesCache=cr.data||[];customersCache=ur.data||[];renderAll()}
+function renderAll(){const rated=feedbackCache.filter(x=>x.rating!==null&&x.rating!==undefined),avg=rated.length?rated.reduce((s,x)=>s+Number(x.rating),0)/rated.length:null,resolved=casesCache.filter(c=>c.status==='resolved').length,active=casesCache.filter(c=>c.status!=='resolved');$('#fc').textContent=feedbackCache.length;$('#oc').textContent=active.length;$('#rc').textContent=resolved;$('#positive').textContent=rated.length?`${Math.round(rated.filter(x=>Number(x.rating)>=4).length/rated.length*100)}%`:'—';$('#score').innerHTML=avg===null?'—':`${avg.toFixed(1)} <span>★★★★★</span>`;$('#ratingHint').textContent=rated.length?`${rated.length} rated responses`:'Add rated feedback to see your average.';renderRatingBreakdown(rated);renderCases();renderFeedback();renderCustomers();renderInsights(rated,resolved);renderOverviewCases()}
+function renderRatingBreakdown(rated){const host=$('#ratingBreakdown');host.replaceChildren();for(let n=5;n>=1;n--){const count=rated.filter(x=>Number(x.rating)===n).length,line=document.createElement('div');line.className='bar';line.innerHTML=`<span>${n} ★</span><i style="width:${rated.length?count/rated.length*100:0}%"></i><b>${count}</b>`;host.append(line)}}
+function caseRow(c,compact=false){const row=document.createElement('article');row.className='case';const info=document.createElement('div'),title=document.createElement('b'),desc=document.createElement('p'),meta=document.createElement('small');title.textContent=c.title||'Customer concern';desc.textContent=c.description||'No description provided.';meta.textContent=`${c.customer_profiles?.display_name||'Customer'} · ${new Date(c.created_at).toLocaleString()} · ${c.status.replaceAll('_',' ')}`;info.append(title,desc,meta);const tag=document.createElement('span');tag.className=`priority ${['urgent','high'].includes(c.priority)?'high':''}`;tag.textContent=`${c.priority||'normal'} priority${c.category?` · ${c.category}`:''}`;info.append(tag);if(c.resolution_notes){const n=document.createElement('p');n.className='detail-note';n.textContent=`Resolution: ${c.resolution_notes}`;info.append(n)}row.append(info);if(!compact){const actions=document.createElement('div');actions.className='case-actions';const status=document.createElement('select');[['open','Open'],['in_progress','In progress'],['waiting_customer','Waiting for customer'],['resolved','Resolved']].forEach(([v,l])=>{const o=document.createElement('option');o.value=v;o.textContent=l;status.append(o)});status.value=c.status;status.setAttribute('aria-label','Case status');status.addEventListener('change',()=>updateCase(c,{status:status.value,resolved_at:status.value==='resolved'?new Date().toISOString():null},status));const priority=document.createElement('select');[['low','Low'],['normal','Normal'],['high','High'],['urgent','Urgent']].forEach(([v,l])=>{const o=document.createElement('option');o.value=v;o.textContent=`${l} priority`;priority.append(o)});priority.value=c.priority||'normal';priority.addEventListener('change',()=>updateCase(c,{priority:priority.value},priority));const note=document.createElement('button');note.type='button';note.className='secondary small';note.textContent='Resolution note';note.addEventListener('click',async()=>{const value=prompt('Internal resolution / follow-up note:',c.resolution_notes||'');if(value!==null)await updateCase(c,{resolution_notes:value.trim()})});actions.append(status,priority,note);row.append(actions)}return row}
+function renderCases(){const host=$('#caseList');host.replaceChildren();const sf=$('#caseStatusFilter').value,pf=$('#casePriorityFilter').value,rows=casesCache.filter(c=>(sf==='all'||(sf==='active'?c.status!=='resolved':c.status===sf))&&(pf==='all'||(c.priority||'normal')===pf));if(!rows.length){host.innerHTML='<p class="empty">No cases match these filters.</p>';return}rows.forEach(c=>host.append(caseRow(c)))}
+function renderOverviewCases(){const host=$('#overviewCases');host.replaceChildren();const rows=casesCache.filter(c=>c.status!=='resolved').slice(0,4);if(!rows.length){host.innerHTML='<p class="empty">No open concerns right now. Keep listening to your customers.</p>';return}rows.forEach(c=>host.append(caseRow(c,true)))}
+async function updateCase(item,patch,control){if(control)control.disabled=true;try{const {error}=await client.from('experience_cases').update(patch).eq('id',item.id).eq('business_id',business.id);if(error)throw error;await loadDashboard()}catch(e){alert(`Could not update case: ${e.message}`);if(control)control.disabled=false}}
+function renderFeedback(){const host=$('#feedbackList');host.replaceChildren();const q=$('#feedbackSearch').value.trim().toLowerCase(),rating=$('#feedbackRatingFilter').value,sentiment=$('#feedbackSentimentFilter').value;const rows=feedbackCache.filter(x=>{const name=x.customer_profiles?.display_name||'Customer';return(!q||`${name} ${x.message||''}`.toLowerCase().includes(q))&&(rating==='all'||(rating==='none'?x.rating===null:Number(x.rating)===Number(rating)))&&(sentiment==='all'||x.sentiment===sentiment)});if(!rows.length){host.innerHTML='<p class="empty">No feedback matches your search or filters.</p>';return}rows.forEach(x=>{const box=document.createElement('article');box.className='feedback-item';const top=document.createElement('div');top.className='feedback-top';const name=document.createElement('b');name.textContent=x.customer_profiles?.display_name||'Customer';const score=document.createElement('strong');score.textContent=x.rating?`${x.rating}/5`:'No rating';top.append(name,score);const body=document.createElement('p');body.textContent=x.message||'No written comment.';const meta=document.createElement('small');meta.textContent=`${x.sentiment||'Sentiment not classified'} · ${new Date(x.created_at).toLocaleString()}`;const action=document.createElement('button');action.type='button';action.className='secondary small';const existing=casesCache.some(c=>c.feedback_id===x.id);action.textContent=existing?'View recovery cases':'Create recovery case';action.disabled=existing;action.addEventListener('click',async()=>{try{const {error}=await client.from('experience_cases').insert({business_id:business.id,customer_id:x.customer_id,feedback_id:x.id,title:`Follow-up: ${name.textContent}`,description:x.message||'Customer feedback follow-up',status:'open',priority:Number(x.rating)<=2?'high':'normal',category:'feedback'});if(error)throw error;await loadDashboard();setPage('cases')}catch(e){alert(`Could not create case: ${e.message}`)}});box.append(top,body,meta,action);host.append(box)})}
+function renderCustomers(){const host=$('#customerList');host.replaceChildren();const q=$('#customerSearch').value.trim().toLowerCase(),rows=customersCache.filter(c=>!q||`${c.display_name||''} ${c.email||''}`.toLowerCase().includes(q));if(!rows.length){host.innerHTML='<p class="empty">No customers found.</p>';return}rows.forEach(c=>{const f=feedbackCache.filter(x=>x.customer_id===c.id),cases=casesCache.filter(x=>x.customer_id===c.id),rated=f.filter(x=>x.rating!=null),avg=rated.length?(rated.reduce((s,x)=>s+Number(x.rating),0)/rated.length).toFixed(1):'—';const row=document.createElement('article');row.className='customer-row';const info=document.createElement('div'),name=document.createElement('b'),email=document.createElement('p'),meta=document.createElement('small');name.textContent=c.display_name||'Customer';email.textContent=c.email||'No email provided';meta.textContent=`${f.length} feedback · ${cases.length} cases · Average rating ${avg}`;info.append(name,email,meta);row.append(info);const btn=document.createElement('button');btn.className='secondary small';btn.type='button';btn.textContent='View feedback';btn.addEventListener('click',()=>{setPage('feedback');$('#feedbackSearch').value=c.display_name||'';renderFeedback()});row.append(btn);host.append(row)})}
+function renderInsights(rated,resolved){const avg=rated.length?rated.reduce((s,x)=>s+Number(x.rating),0)/rated.length:null,low=rated.filter(x=>Number(x.rating)<=2).length,start=new Date();start.setDate(1);start.setHours(0,0,0,0);$('#insightAverage').textContent=avg===null?'—':`${avg.toFixed(1)}/5`;$('#lowRatings').textContent=low;$('#monthFeedback').textContent=feedbackCache.filter(x=>new Date(x.created_at)>=start).length;$('#resolutionRate').textContent=casesCache.length?`${Math.round(resolved/casesCache.length*100)}%`:'—';const themes=[['Service speed / waiting',['slow','wait','waiting','delay','late']],['Staff behaviour',['rude','staff','behaviour','behavior','polite','friendly']],['Quality / outcome',['quality','poor','damaged','wrong','result','work']],['Communication',['communication','response','reply','inform','update']],['Pricing / billing',['price','cost','charge','bill','refund','payment']]];const scores=themes.map(([label,words])=>({label,count:feedbackCache.filter(f=>words.some(w=>(f.message||'').toLowerCase().includes(w))).length})).filter(x=>x.count).sort((a,b)=>b.count-a.count);const th=$('#insightThemes');th.replaceChildren();if(!scores.length)th.innerHTML='<p class="empty">No recurring themes detected yet. More written feedback will reveal patterns.</p>';else scores.forEach(x=>{const r=document.createElement('div');r.className='theme-row';r.innerHTML=`<span>${x.label}</span><b>${x.count} mention${x.count===1?'':'s'}</b>`;th.append(r)});const actions=[];if(low)actions.push(`Review ${low} low-rated experience${low===1?'':'s'} and agree on a clear recovery action.`);if(scores[0])actions.push(`Start with “${scores[0].label}”, the most-mentioned theme. Check whether a process or shift is contributing.`);const open=casesCache.filter(c=>c.status!=='resolved').length;if(open)actions.push(`${open} case${open===1?' is':'s are'} still open. Assign responsibility and tell customers what happens next.`);if(!actions.length)actions.push('Keep inviting honest feedback and record the action taken after each concern.');const ah=$('#improvementActions');ah.replaceChildren();actions.forEach(x=>{const p=document.createElement('p');p.textContent='✦ '+x;ah.append(p)})}
+$('#caseStatusFilter').addEventListener('change',renderCases);$('#casePriorityFilter').addEventListener('change',renderCases);$('#feedbackSearch').addEventListener('input',renderFeedback);$('#feedbackRatingFilter').addEventListener('change',renderFeedback);$('#feedbackSentimentFilter').addEventListener('change',renderFeedback);$('#customerSearch').addEventListener('input',renderCustomers);
+$('#add').addEventListener('click',()=>{$('#modal').hidden=false});$('#close').addEventListener('click',()=>$('#modal').hidden=true);$('#modal').addEventListener('click',e=>{if(e.target===$('#modal'))$('#modal').hidden=true});
+$('#feedbackForm').addEventListener('submit',async e=>{e.preventDefault();const form=e.currentTarget,f=new FormData(form),name=String(f.get('name')).trim(),body=String(f.get('message')).trim(),rating=f.get('rating')?Number(f.get('rating')):null,status=String(f.get('status')),category=String(f.get('category')),btn=form.querySelector('button[type=submit]');btn.disabled=true;say($('#feedbackMessage'),'Saving feedback…');try{const {data:customer,error:ce}=await client.from('customer_profiles').insert({business_id:business.id,display_name:name}).select('id').single();if(ce)throw ce;const {data:fb,error:fe}=await client.from('experience_feedback').insert({business_id:business.id,customer_id:customer.id,channel:'manual',rating,message:body}).select('id').single();if(fe)throw fe;if(status!=='none'){const {error}=await client.from('experience_cases').insert({business_id:business.id,customer_id:customer.id,feedback_id:fb.id,title:`Follow-up: ${name}`,description:body,status:status==='resolved'?'resolved':status,resolved_at:status==='resolved'?new Date().toISOString():null,category,priority:rating!==null&&rating<=2?'high':'normal'});if(error)throw error}form.reset();$('#modal').hidden=true;await loadDashboard()}catch(err){say($('#feedbackMessage'),err.message||'Could not save feedback.',true)}finally{btn.disabled=false}});
+$('#settingsForm').addEventListener('submit',async e=>{e.preventDefault();const f=new FormData(e.currentTarget),btn=e.currentTarget.querySelector('button');btn.disabled=true;say($('#settingsMessage'),'Saving…');try{const {data,error}=await client.from('businesses').update({name:String(f.get('name')).trim(),timezone:String(f.get('timezone')).trim()}).eq('id',business.id).select().single();if(error)throw error;business=data;$('#businessLabel').textContent=business.name.toUpperCase();say($('#settingsMessage'),'Business settings saved.')}catch(err){say($('#settingsMessage'),err.message||'Could not save settings.',true)}finally{btn.disabled=false}});
+async function copyField(id,btn){try{await navigator.clipboard.writeText($(id).value);const old=btn.textContent;btn.textContent='Copied!';setTimeout(()=>btn.textContent=old,1600)}catch{$(id).select();document.execCommand('copy')}}$('#copyFeedbackUrl').addEventListener('click',e=>copyField('#publicFeedbackUrl',e.currentTarget));$('#copySettingsUrl').addEventListener('click',e=>copyField('#settingsFeedbackUrl',e.currentTarget));
+async function showPublicFeedback(){ $('#publicFeedbackScreen').hidden=false;$('#authScreen').hidden=true;$('#appShell').hidden=true;const slug=new URLSearchParams(location.search).get('feedback');if(!slug){say($('#publicMessage'),'This feedback link is incomplete.',true);$('#publicSubmit').disabled=true;return}$('#publicFeedbackForm').addEventListener('submit',async e=>{e.preventDefault();const f=new FormData(e.currentTarget),payload={slug,name:String(f.get('name')||'').trim(),email:String(f.get('email')||'').trim()||null,rating:Number(f.get('rating')),message:String(f.get('message')||'').trim()},btn=$('#publicSubmit');btn.disabled=true;say($('#publicMessage'),'Sending your feedback…');try{const {data,error}=await client.functions.invoke('public-feedback',{body:payload});if(error)throw error;if(!data?.ok)throw Error(data?.error||'Feedback could not be submitted.');e.currentTarget.reset();say($('#publicMessage'),'Thank you. Your feedback has been shared with the business.');e.currentTarget.querySelectorAll('input,textarea,select,button').forEach(el=>el.disabled=true)}catch(err){say($('#publicMessage'),err.message||'Could not send feedback. Please try again.',true);btn.disabled=false}})}
+async function signOut(){await client.auth.signOut();business=null;showAuth()}$('#signOut').addEventListener('click',signOut);$('#settingsSignOut').addEventListener('click',signOut);client.auth.onAuthStateChange((_event,session)=>{if(!session)showAuth()});
+(async()=>{if(new URLSearchParams(location.search).has('feedback'))return showPublicFeedback();const {data:{session}}=await client.auth.getSession();if(session){try{await showApp()}catch(err){alert(`Could not load your business: ${err.message}`)}}else showAuth()})();

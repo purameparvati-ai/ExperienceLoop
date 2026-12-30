@@ -1,33 +1,29 @@
-ExperienceLoop — Phase 2 Experience Management Update
+ExperienceLoop — Core Release package
+====================================
 
-This update builds on the working Phase 1 public feedback flow. It adds real-data dashboard tools:
-- Feedback search by customer name/comment.
-- Filters for rating and stored sentiment.
-- Full recent feedback list (up to 500 latest records).
-- Recovery case filtering by active/all/status.
-- Case status updates (open, in progress, waiting for customer, resolved).
-- Internal resolution notes.
-- Dashboard rating distribution, low-rating count, current-month feedback count and resolution rate.
-- Keyword-based written-feedback themes and suggested next actions.
+This release organizes the workspace into separate working pages and retains the existing Supabase authentication and public-feedback Edge Function workflow.
 
-IMPORTANT: Insights are rule-based summaries of actual stored feedback, not AI-generated root-cause analysis. A keyword match is a clue, not a verified cause. The app does not publish feedback to Google Reviews or any public review platform. Feedback is private to the authenticated business owner under the existing Supabase RLS policies.
+Included working areas
+- Overview: key metrics, rating breakdown, recent open recovery cases, shareable feedback link.
+- Feedback: search and filter by rating/sentiment; create a recovery case from any feedback, including neutral feedback.
+- Recovery cases: filter by status and priority; update status and priority; add internal resolution notes.
+- Customers: customer directory, feedback/case counts and average rating; open a customer's feedback list.
+- Insights: rating, low-rating count, monthly feedback, resolution rate, keyword-based recurring themes and practical suggestions.
+- Settings: edit business name and timezone; copy feedback link; sign out.
+- Public feedback form: retains Edge Function submission and allows retry after an error.
 
-DEPLOY SAFELY
-1. Back up the GitHub repository before replacing files.
-2. Replace index.html, app.js and styles.css with the files in this ZIP. Keep config.js unchanged.
-3. In Supabase SQL Editor, run supabase/phase2-experience-management.sql. This assumes Phase 1 SQL and the current tables already exist.
-4. Confirm existing RLS policies on businesses, customer_profiles, experience_feedback and experience_cases restrict access to the owning business. The GRANT statements in the migration do not bypass RLS.
-5. Commit/push the updated files to GitHub Pages and wait for deployment.
-6. Hard-refresh the site (Ctrl+Shift+R), sign in and test: feedback filters, case status changes, resolution notes and insights.
-7. Submit one new public feedback test and confirm it appears in the owner dashboard.
+Before replacing the deployed files
+1. Download and extract this ZIP.
+2. Keep your existing config.js file. It contains your Supabase URL and public anon/publishable key. Do not share it publicly if it contains anything beyond the public key. Never put a service-role key in config.js.
+3. In Supabase SQL Editor, run supabase/phase3-core-release.sql after your already-applied Phase 1 and Phase 2 SQL migrations.
+4. Upload/commit index.html, styles.css, app.js and the supabase folder to your existing GitHub repository. Do not delete or replace config.js.
+5. Let GitHub Pages publish, then test sign-in, public feedback, dashboard loading, feedback filters, case updates and settings.
 
-SECURITY
-- Never place SUPABASE_SERVICE_ROLE_KEY in config.js, app.js, GitHub Pages, or any browser-visible file.
-- Public feedback must continue to use the deployed public-feedback Edge Function.
-- The Edge Function should use service_role server-side only.
-- Do not grant anon direct insert/select access to customer_profiles, experience_feedback or experience_cases.
+Important scope notes
+- This package does not require an extra email/SMS provider, Google Business Profile API, payment gateway, or paid AI API.
+- Staff multi-user assignment, automated follow-up delivery, customer confirmation links, social proof embed, payment subscriptions and Google reviews sync are intentionally not included because they require additional infrastructure, approvals, or external credentials.
+- Insights are transparent rule-based keyword summaries, not AI-generated conclusions.
+- Staff assignment fields are reserved in the database migration but no team-invite/permission system is included.
+- Existing Supabase RLS policies must remain enabled and correctly scoped to the signed-in business owner. This package does not weaken RLS.
 
-KNOWN SCOPE LIMITS IN THIS PHASE
-- Case assignment to staff, customer messaging, customer resolution confirmation, automated reminders, AI review replies, Google Business Profile integration and payments are not included yet.
-- Sentiment filtering depends on the sentiment field populated by the existing Edge Function; manually entered feedback may show “Sentiment not classified”.
-- Resolution notes are internal notes only; no customer notification is sent.
+The frontend expects your existing Supabase project and the deployed public-feedback Edge Function named `public-feedback`.
