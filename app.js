@@ -171,7 +171,7 @@ $("#feedbackForm").addEventListener("submit", async event => {
       });
       if (caseError) throw caseError;
     }
-    event.currentTarget.reset(); $("#modal").hidden = true; message($("#feedbackMessage"), "");
+    document.getElementById("feedbackForm").reset(); $("#modal").hidden = true; message($("#feedbackMessage"), "");
     await loadDashboard();
   } catch (error) {
     message($("#feedbackMessage"), error.message || "Could not save feedback.", true);
