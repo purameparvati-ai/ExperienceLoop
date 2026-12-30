@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>ExperienceLoop</title><link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <section id="authScreen" class="auth-screen">
+    <div class="auth-card">
+      <div class="brand">e <b>ExperienceLoop</b></div>
+      <p class="tagline">Every Smile Begins With Being Heard.</p>
+      <h1 id="authTitle">Welcome back</h1>
+      <p id="authHint">Sign in to manage your customer experience.</p>
+      <form id="authForm">
+        <label>Email<input name="email" type="email" autocomplete="email" required></label>
+        <label>Password<input name="password" type="password" minlength="6" autocomplete="current-password" required></label>
+        <label id="businessNameWrap" hidden>Business name<input name="businessName" autocomplete="organization"></label>
+        <button id="authSubmit" type="submit">Sign in</button>
+      </form>
+      <p class="auth-switch"><span id="switchText">New to ExperienceLoop?</span> <button type="button" class="link-button" id="switchMode">Create account</button></p>
+      <p id="authMessage" class="message" role="status"></p>
+    </div>
+  </section>
+
+  <div id="appShell" hidden>
+    <aside><div class="brand">e <b>ExperienceLoop</b></div><p class="muted">CUSTOMER EXPERIENCE STUDIO</p>
+      <nav><a class="active" href="#home">◫ &nbsp; Overview</a><a href="#cases">♡ &nbsp; Recovery cases</a><a href="#feedback">✧ &nbsp; Feedback</a><a href="#insights">☼ &nbsp; Insights</a></nav>
+      <div class="aside-bottom">Made with care ♡</div>
+    </aside>
+    <main id="home">
+      <header><div><small id="businessLabel">YOUR BUSINESS AT A GLANCE</small><h1>A little care goes a long way. <span>✦</span></h1><p>Here's how your customers are feeling today.</p></div><div class="header-actions"><button id="add">＋ Add feedback</button><button id="signOut" class="secondary">Sign out</button></div></header>
+      <section class="hero"><small>A MOMENT OF APPRECIATION</small><h2>Every smile begins<br>with being heard. <span>♡</span></h2><p>Listen with care. Learn with kindness. Make every experience better.</p></section>
+      <section class="stats">
+        <article><small>Feedback received</small><strong id="fc">0</strong><em>Saved in your account</em></article>
+        <article><small>Need a little care</small><strong id="oc">0</strong><em>Open customer concerns</em></article>
+        <article><small>Resolved with care</small><strong id="rc">0</strong><em>Resolved cases</em></article>
+        <article><small>Positive experiences</small><strong id="positive">—</strong><em>Based on rated feedback</em></article>
+      </section>
+      <div class="columns">
+        <section class="panel" id="cases"><h3>People who need a little care</h3><p>Every concern is a chance to make things better.</p><div id="caseList"><p class="empty">No open cases yet.</p></div><p class="hint">A kind response can turn a difficult moment around.</p></section>
+        <section class="panel" id="insights"><h3>Experience pulse</h3><p>Your feedback summary.</p><div class="score" id="score">— <span>★★★★★</span></div><p id="ratingHint">Add rated feedback to see your average.</p><blockquote><b>✦ A gentle reminder</b><br>Listen carefully, resolve concerns, and confirm with customers.</blockquote></section>
+      </div>
+      <section class="panel" id="feedback"><h3>Recent customer voices</h3><p>Every voice matters. Here's what people shared.</p><div id="feedbackList"><p class="empty">No feedback saved yet.</p></div></section>
+      <footer>Every Smile Begins With Being Heard. ♡ <small>Connected to your ExperienceLoop account</small></footer>
+    </main>
+  </div>
+  <div id="modal" class="modal" hidden><form id="feedbackForm"><button type="button" id="close" class="x">×</button><small>LISTEN WITH CARE</small><h2>Add customer feedback</h2>
+    <label>Customer name<input name="name" required maxlength="120"></label>
+    <label>What did they share?<textarea name="message" required maxlength="5000"></textarea></label>
+    <label>Rating<select name="rating"><option value="">Not provided</option><option value="5">5 — Excellent</option><option value="4">4 — Good</option><option value="3">3 — Okay</option><option value="2">2 — Needs improvement</option><option value="1">1 — Poor</option></select></label>
+    <label>Follow-up status<select name="status"><option value="open">Needs attention</option><option value="waiting_customer">Waiting for customer</option><option value="resolved">Already resolved</option></select></label>
+    <button type="submit">Save feedback</button><p id="feedbackMessage" class="message" role="status"></p>
+  </form></div>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body></html>
