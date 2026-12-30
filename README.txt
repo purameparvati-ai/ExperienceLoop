@@ -27,3 +27,12 @@ Important scope notes
 - Existing Supabase RLS policies must remain enabled and correctly scoped to the signed-in business owner. This package does not weaken RLS.
 
 The frontend expects your existing Supabase project and the deployed public-feedback Edge Function named `public-feedback`.
+
+
+PHASE 1 COMPLETE PACKAGE
+1. Preserve your existing config.js in the same folder as index.html. Do not share or publish private keys.
+2. In Supabase SQL Editor, run supabase/phase1-complete.sql AFTER the existing phase1-public-feedback.sql, phase2-experience-management.sql and phase3-core-release.sql migrations.
+3. Upload index.html, app.js and styles.css to the existing GitHub Pages repository, keeping config.js unchanged. Keep the existing public-feedback Edge Function deployed.
+4. Phase 1 includes customer profile editing (notes, consent and contact preference), case owner label, due date, follow-up date, overdue indication, resolution confirmation status, case activity log, weekly comparison, recurring keyword themes, rule-based improvement coach and editable review reply drafts.
+5. Staff assignment is an internal label, not staff authentication. Customer confirmation is currently recorded by the business in the case; no customer-facing confirmation link or automated message is included. Review reply drafts are not automatically published.
+6. Run live tests after migration: sign in, edit a customer, update case owner/dates/status, set confirmation status, open activity history, and inspect insights. Syntax and archive integrity checks do not replace live Supabase testing.
