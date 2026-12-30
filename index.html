@@ -5,6 +5,26 @@
   <title>ExperienceLoop</title><link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <section id="publicFeedbackScreen" class="public-feedback-screen" hidden>
+    <div class="public-feedback-card">
+      <div class="brand">e <b>ExperienceLoop</b></div>
+      <p class="tagline">Every Smile Begins With Being Heard.</p>
+      <h1>How was your experience?</h1>
+      <p>Your honest feedback helps this business serve you better.</p>
+      <form id="publicFeedbackForm">
+        <label>Your name<input name="name" maxlength="120" required></label>
+        <label>Your email (optional)<input name="email" type="email" maxlength="254"></label>
+        <label>How would you rate your experience?
+          <select name="rating" required><option value="">Choose a rating</option><option value="5">5 — Excellent</option><option value="4">4 — Good</option><option value="3">3 — Okay</option><option value="2">2 — Needs improvement</option><option value="1">1 — Poor</option></select>
+        </label>
+        <label>Tell us what happened<textarea name="message" minlength="3" maxlength="3000" required></textarea></label>
+        <button type="submit" id="publicSubmit">Send feedback</button>
+        <p id="publicMessage" class="message" role="status"></p>
+      </form>
+      <small>Feedback is shared with the business so it can understand and improve your experience.</small>
+    </div>
+  </section>
+
   <section id="authScreen" class="auth-screen">
     <div class="auth-card">
       <div class="brand">e <b>ExperienceLoop</b></div>
@@ -40,6 +60,7 @@
         <section class="panel" id="cases"><h3>People who need a little care</h3><p>Every concern is a chance to make things better.</p><div id="caseList"><p class="empty">No open cases yet.</p></div><p class="hint">A kind response can turn a difficult moment around.</p></section>
         <section class="panel" id="insights"><h3>Experience pulse</h3><p>Your feedback summary.</p><div class="score" id="score">— <span>★★★★★</span></div><p id="ratingHint">Add rated feedback to see your average.</p><blockquote><b>✦ A gentle reminder</b><br>Listen carefully, resolve concerns, and confirm with customers.</blockquote></section>
       </div>
+      <section class="panel share-panel" id="shareFeedback"><h3>Invite customers to share feedback</h3><p>Share this private feedback link with customers after their visit.</p><div class="share-row"><input id="publicFeedbackUrl" readonly aria-label="Customer feedback link"><button id="copyFeedbackUrl" type="button">Copy link</button></div><p class="share-note">Anyone with this link can submit feedback for this business. Do not post it where spam is likely.</p></section>
       <section class="panel" id="feedback"><h3>Recent customer voices</h3><p>Every voice matters. Here's what people shared.</p><div id="feedbackList"><p class="empty">No feedback saved yet.</p></div></section>
       <footer>Every Smile Begins With Being Heard. ♡ <small>Connected to your ExperienceLoop account</small></footer>
     </main>

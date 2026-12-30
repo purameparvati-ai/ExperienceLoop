@@ -73,6 +73,8 @@ async function showApp() {
   $("#authScreen").hidden = true;
   $("#appShell").hidden = false;
   $("#businessLabel").textContent = business.name.toUpperCase();
+  const publicUrl = `${location.origin}${location.pathname}?feedback=${encodeURIComponent(business.feedback_slug)}`;
+  $("#publicFeedbackUrl").value = publicUrl;
   await loadDashboard();
 }
 function showAuth() {
@@ -81,7 +83,7 @@ function showAuth() {
 }
 async function loadDashboard() {
   const [feedbackResult, casesResult] = await Promise.all([
-    client.from("experience_feedback").select("id,rating,message,created_at,customer_id,customer_profiles(display_name)").eq("business_id", business.id).order("created_at", { ascending: false }).limit(100),
+    client.from("experience_feedback").select("id,rating,message,sentiment,created_at,customer_id,customer_profiles(display_name)").eq("business_id", business.id).order("created_at", { ascending: false }).limit(100),
     client.from("experience_cases").select("id,title,description,status,created_at").eq("business_id", business.id).in("status", ["open", "in_progress", "waiting_customer"]).order("created_at", { ascending: false }).limit(100)
   ]);
   if (feedbackResult.error) throw feedbackResult.error;
@@ -133,7 +135,8 @@ function renderFeedback(rows) {
     const quote = document.createElement("div"); quote.textContent = `“ ${item.message || ""}`;
     const meta = document.createElement("small");
     const name = item.customer_profiles?.display_name || "Customer";
-    meta.textContent = `${name} · ${item.rating ? `${item.rating}/5 · ` : ""}${new Date(item.created_at).toLocaleString()}`;
+    const sentiment = item.sentiment ? ` · ${item.sentiment}` : "";
+    meta.textContent = `${name} · ${item.rating ? `${item.rating}/5` : "No rating"}${sentiment} · ${new Date(item.created_at).toLocaleString()}`;
     box.append(quote, meta); list.append(box);
   });
 }
@@ -143,7 +146,8 @@ $("#close").addEventListener("click", () => { $("#modal").hidden = true; });
 $("#modal").addEventListener("click", e => { if (e.target === $("#modal")) $("#modal").hidden = true; });
 $("#feedbackForm").addEventListener("submit", async event => {
   event.preventDefault();
-  const form = new FormData(event.currentTarget);
+  const formElement = event.currentTarget;
+  const form = new FormData(formElement);
   const name = String(form.get("name")).trim();
   const messageText = String(form.get("message")).trim();
   const rating = form.get("rating") ? Number(form.get("rating")) : null;
@@ -171,15 +175,69 @@ $("#feedbackForm").addEventListener("submit", async event => {
       });
       if (caseError) throw caseError;
     }
-    document.getElementById("feedbackForm").reset(); $("#modal").hidden = true; message($("#feedbackMessage"), "");
+    formElement.reset(); $("#modal").hidden = true; message($("#feedbackMessage"), "");
     await loadDashboard();
   } catch (error) {
     message($("#feedbackMessage"), error.message || "Could not save feedback.", true);
   } finally { submit.disabled = false; }
 });
+
+async function showPublicFeedback() {
+  $("#publicFeedbackScreen").hidden = false;
+  $("#authScreen").hidden = true;
+  $("#appShell").hidden = true;
+  const slug = new URLSearchParams(location.search).get("feedback");
+  if (!slug) {
+    message($("#publicMessage"), "This feedback link is incomplete.", true);
+    $("#publicSubmit").disabled = true;
+    return;
+  }
+  $("#publicFeedbackForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const payload = {
+      slug,
+      name: String(form.get("name") || "").trim(),
+      email: String(form.get("email") || "").trim() || null,
+      rating: Number(form.get("rating")),
+      message: String(form.get("message") || "").trim()
+    };
+    const button = $("#publicSubmit");
+    button.disabled = true;
+    message($("#publicMessage"), "Sending your feedback…");
+    try {
+      const { data, error } = await client.functions.invoke("public-feedback", { body: payload });
+      if (error) throw error;
+      if (!data?.ok) throw new Error(data?.error || "Feedback could not be submitted.");
+      $("#publicFeedbackForm").reset();
+      message($("#publicMessage"), "Thank you. Your feedback has been shared with the business.");
+      $("#publicFeedbackForm").querySelectorAll("input,textarea,select,button").forEach(el => el.disabled = true);
+    } catch (error) {
+      message($("#publicMessage"), error.message || "Could not send feedback. Please try again.", true);
+      button.disabled = false;
+    }
+  }, { once: true });
+}
+$("#copyFeedbackUrl").addEventListener("click", async () => {
+  const field = $("#publicFeedbackUrl");
+  try {
+    await navigator.clipboard.writeText(field.value);
+    $("#copyFeedbackUrl").textContent = "Copied!";
+    setTimeout(() => $("#copyFeedbackUrl").textContent = "Copy link", 1800);
+  } catch {
+    field.select();
+    document.execCommand("copy");
+    $("#copyFeedbackUrl").textContent = "Copied!";
+  }
+});
+
 $("#signOut").addEventListener("click", async () => { await client.auth.signOut(); business = null; showAuth(); });
 client.auth.onAuthStateChange((_event, session) => { if (!session) showAuth(); });
 (async () => {
+  if (new URLSearchParams(location.search).has("feedback")) {
+    await showPublicFeedback();
+    return;
+  }
   const { data: { session } } = await client.auth.getSession();
   if (session) {
     try { await showApp(); } catch (error) { alert(`Could not load your business: ${error.message}`); }
