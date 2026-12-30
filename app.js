@@ -81,65 +81,118 @@ function showAuth() {
   $("#appShell").hidden = true;
   $("#authScreen").hidden = false;
 }
+let feedbackCache = [];
+let casesCache = [];
 async function loadDashboard() {
-  const [feedbackResult, casesResult] = await Promise.all([
-    client.from("experience_feedback").select("id,rating,message,sentiment,created_at,customer_id,customer_profiles(display_name)").eq("business_id", business.id).order("created_at", { ascending: false }).limit(100),
-    client.from("experience_cases").select("id,title,description,status,created_at").eq("business_id", business.id).in("status", ["open", "in_progress", "waiting_customer"]).order("created_at", { ascending: false }).limit(100)
+  const [feedbackResult, casesResult, resolvedResult] = await Promise.all([
+    client.from("experience_feedback").select("id,rating,message,sentiment,created_at,customer_id,customer_profiles(display_name)").eq("business_id", business.id).order("created_at", { ascending: false }).limit(500),
+    client.from("experience_cases").select("id,title,description,status,priority,category,resolution_notes,created_at,resolved_at,customer_id,feedback_id,customer_profiles(display_name)").eq("business_id", business.id).order("created_at", { ascending: false }).limit(500),
+    client.from("experience_cases").select("id", { count: "exact", head: true }).eq("business_id", business.id).eq("status", "resolved")
   ]);
   if (feedbackResult.error) throw feedbackResult.error;
   if (casesResult.error) throw casesResult.error;
-  const feedback = feedbackResult.data || [];
-  const cases = casesResult.data || [];
-  $("#fc").textContent = feedback.length;
-  $("#oc").textContent = cases.length;
-  const { count, error } = await client.from("experience_cases").select("id", { count: "exact", head: true }).eq("business_id", business.id).eq("status", "resolved");
-  if (error) throw error;
-  $("#rc").textContent = count || 0;
-  const rated = feedback.filter(x => Number.isInteger(x.rating));
-  if (rated.length) {
-    const avg = rated.reduce((sum, x) => sum + x.rating, 0) / rated.length;
-    $("#score").innerHTML = `${avg.toFixed(1)} <span>★★★★★</span>`;
-    $("#ratingHint").textContent = `${rated.length} rated responses`;
-    $("#positive").textContent = `${Math.round(rated.filter(x => x.rating >= 4).length / rated.length * 100)}%`;
-  } else {
-    $("#score").textContent = "—";
-    $("#ratingHint").textContent = "Add rated feedback to see your average.";
-    $("#positive").textContent = "—";
-  }
-  renderCases(cases);
-  renderFeedback(feedback);
+  if (resolvedResult.error) throw resolvedResult.error;
+  feedbackCache = feedbackResult.data || [];
+  casesCache = casesResult.data || [];
+  const active = casesCache.filter(c => c.status !== "resolved");
+  const rated = feedbackCache.filter(x => Number.isFinite(Number(x.rating)) && x.rating !== null);
+  const avg = rated.length ? rated.reduce((sum, x) => sum + Number(x.rating), 0) / rated.length : null;
+  const positive = rated.length ? Math.round(rated.filter(x => Number(x.rating) >= 4).length / rated.length * 100) : null;
+  $("#fc").textContent = feedbackCache.length;
+  $("#oc").textContent = active.length;
+  $("#rc").textContent = resolvedResult.count || 0;
+  $("#positive").textContent = positive === null ? "—" : `${positive}%`;
+  $("#score").innerHTML = avg === null ? "—" : `${avg.toFixed(1)} <span>★★★★★</span>`;
+  $("#ratingHint").textContent = rated.length ? `${rated.length} rated responses` : "Add rated feedback to see your average.";
+  renderRatingBreakdown(rated);
+  renderCases();
+  renderFeedback();
+  renderInsights(rated, resolvedResult.count || 0);
 }
-function renderCases(rows) {
+function safeText(value) { return String(value ?? ""); }
+function renderCases() {
   const list = $("#caseList"); list.replaceChildren();
-  if (!rows.length) { list.innerHTML = '<p class="empty">No open cases yet.</p>'; return; }
+  const filter = $("#caseStatusFilter")?.value || "active";
+  const rows = casesCache.filter(c => filter === "all" || (filter === "active" ? c.status !== "resolved" : c.status === filter));
+  if (!rows.length) { list.innerHTML = '<p class="empty">No cases match this filter.</p>'; return; }
   rows.forEach(item => {
     const row = document.createElement("div"); row.className = "case";
-    const info = document.createElement("div"), title = document.createElement("b"), desc = document.createElement("p"), status = document.createElement("small");
-    title.textContent = item.title; desc.textContent = item.description || ""; status.textContent = item.status.replaceAll("_", " ");
-    info.append(title, desc, status); row.append(info);
-    const btn = document.createElement("button"); btn.className = "resolve"; btn.textContent = "Mark resolved";
-    btn.addEventListener("click", async () => {
-      btn.disabled = true;
-      const { error } = await client.from("experience_cases").update({ status: "resolved", resolved_at: new Date().toISOString() }).eq("id", item.id).eq("business_id", business.id);
-      if (error) { alert(error.message); btn.disabled = false; return; }
-      await loadDashboard();
-    });
-    row.append(btn); list.append(row);
+    const info = document.createElement("div"), title = document.createElement("b"), desc = document.createElement("p"), meta = document.createElement("small");
+    title.textContent = item.title || "Customer concern";
+    desc.textContent = item.description || "No description provided.";
+    meta.textContent = `${item.customer_profiles?.display_name || "Customer"} · ${new Date(item.created_at).toLocaleString()} · ${item.status.replaceAll("_", " ")}`;
+    const priority = document.createElement("span"); priority.className = `priority ${item.priority === "high" || item.priority === "urgent" ? "high" : ""}`; priority.textContent = `${item.priority || "normal"} priority`;
+    info.append(title, desc, meta, priority);
+    if (item.resolution_notes) { const note = document.createElement("p"); note.className = "detail-note"; note.textContent = `Resolution note: ${item.resolution_notes}`; info.append(note); }
+    const actions = document.createElement("div"); actions.className = "case-actions";
+    const status = document.createElement("select");
+    [["open","Open"],["in_progress","In progress"],["waiting_customer","Waiting for customer"],["resolved","Resolved"]].forEach(([v,l])=>{const o=document.createElement("option");o.value=v;o.textContent=l;status.append(o);}); status.value=item.status;
+    status.setAttribute("aria-label", `Status for ${item.title}`);
+    status.addEventListener("change", () => updateCase(item, {status:status.value, ...(status.value === "resolved" ? {resolved_at:new Date().toISOString()} : {resolved_at:null})}, status));
+    const noteBtn = document.createElement("button"); noteBtn.type="button"; noteBtn.className="resolve"; noteBtn.textContent="Add resolution note";
+    noteBtn.addEventListener("click", async()=>{const note=prompt("Add an internal resolution / follow-up note:",item.resolution_notes||"");if(note===null)return;await updateCase(item,{resolution_notes:note.trim()});});
+    actions.append(status,noteBtn); row.append(info,actions); list.append(row);
   });
 }
-function renderFeedback(rows) {
-  const list = $("#feedbackList"); list.replaceChildren();
-  if (!rows.length) { list.innerHTML = '<p class="empty">No feedback saved yet.</p>'; return; }
-  rows.forEach(item => {
-    const box = document.createElement("div"); box.className = "voice";
-    const quote = document.createElement("div"); quote.textContent = `“ ${item.message || ""}`;
-    const meta = document.createElement("small");
-    const name = item.customer_profiles?.display_name || "Customer";
-    const sentiment = item.sentiment ? ` · ${item.sentiment}` : "";
-    meta.textContent = `${name} · ${item.rating ? `${item.rating}/5` : "No rating"}${sentiment} · ${new Date(item.created_at).toLocaleString()}`;
-    box.append(quote, meta); list.append(box);
+async function updateCase(item, patch, control) {
+  if (control) control.disabled = true;
+  try {
+    const {error}=await client.from("experience_cases").update(patch).eq("id",item.id).eq("business_id",business.id);
+    if(error)throw error;
+    await loadDashboard();
+  } catch(error) { alert(`Could not update case: ${error.message}`); if(control)control.disabled=false; }
+}
+function renderFeedback() {
+  const list=$("#feedbackList"); list.replaceChildren();
+  const q=( $("#feedbackSearch")?.value || "").trim().toLowerCase();
+  const rating=$("#feedbackRatingFilter")?.value || "all";
+  const sentiment=$("#feedbackSentimentFilter")?.value || "all";
+  const rows=feedbackCache.filter(item=>{
+    const name=item.customer_profiles?.display_name||"Customer";
+    const matchesText=!q || `${name} ${item.message||""}`.toLowerCase().includes(q);
+    const matchesRating=rating==="all" || (rating==="none" ? item.rating===null : Number(item.rating)===Number(rating));
+    const matchesSentiment=sentiment==="all" || item.sentiment===sentiment;
+    return matchesText&&matchesRating&&matchesSentiment;
+  });
+  if(!rows.length){list.innerHTML='<p class="empty">No feedback matches your search or filters.</p>';return;}
+  rows.forEach(item=>{
+    const box=document.createElement("article");box.className="feedback-item";
+    const top=document.createElement("div");top.className="feedback-top";
+    const name=document.createElement("b");name.textContent=item.customer_profiles?.display_name||"Customer";
+    const rating=document.createElement("strong");rating.textContent=item.rating?`${item.rating}/5` : "No rating";
+    top.append(name,rating);
+    const quote=document.createElement("p");quote.textContent=item.message||"No written comment.";
+    const meta=document.createElement("small");meta.textContent=`${item.sentiment||"Sentiment not classified"} · ${new Date(item.created_at).toLocaleString()}`;
+    box.append(top,quote,meta);list.append(box);
   });
 }
+function renderRatingBreakdown(rated) {
+  const host=$("#ratingBreakdown");host.replaceChildren();
+  for(let n=5;n>=1;n--){const count=rated.filter(x=>Number(x.rating)===n).length;const line=document.createElement("div");line.className="bar";const label=document.createElement("span");label.textContent=`${n} ★`;const track=document.createElement("i");track.style.width=`${rated.length?count/rated.length*100:0}%`;track.style.flex="1";track.style.background=`linear-gradient(90deg,#d9a184 ${rated.length?count/rated.length*100:0}%,#f3eee8 0)`;const amount=document.createElement("b");amount.textContent=String(count);line.append(label,track,amount);host.append(line);}
+}
+function renderInsights(rated, resolvedCount) {
+  const avg=rated.length?rated.reduce((s,x)=>s+Number(x.rating),0)/rated.length:null;
+  const low=rated.filter(x=>Number(x.rating)<=2).length;
+  const start=new Date();start.setDate(1);start.setHours(0,0,0,0);
+  $("#insightAverage").textContent=avg===null?"—":avg.toFixed(1)+"/5";
+  $("#lowRatings").textContent=low;
+  $("#monthFeedback").textContent=feedbackCache.filter(x=>new Date(x.created_at)>=start).length;
+  $("#resolutionRate").textContent=casesCache.length?`${Math.round(resolvedCount/casesCache.length*100)}%`:"—";
+  const themes=[{label:"Service speed / waiting",terms:["slow","wait","waiting","delay","late"]},{label:"Staff behaviour",terms:["rude","staff","behaviour","behavior","polite","friendly"]},{label:"Quality / outcome",terms:["quality","poor","damaged","wrong","result","work"]},{label:"Communication",terms:["communication","response","reply","inform","update"]},{label:"Pricing / billing",terms:["price","cost","charge","bill","refund","payment"]}];
+  const scored=themes.map(t=>({label:t.label,count:feedbackCache.filter(f=>t.terms.some(w=>(f.message||"").toLowerCase().includes(w))).length})).filter(t=>t.count).sort((a,b)=>b.count-a.count);
+  const themeHost=$("#insightThemes");themeHost.replaceChildren();
+  if(!scored.length){themeHost.innerHTML='<p class="empty">No repeated themes detected yet. As customers share more detail, patterns will appear here.</p>';}
+  else scored.forEach(t=>{const line=document.createElement("div");line.className="theme-row";const l=document.createElement("span");l.textContent=t.label;const c=document.createElement("b");c.textContent=`${t.count} mention${t.count===1?"":"s"}`;line.append(l,c);themeHost.append(line);});
+  const actions=[];
+  if(low)actions.push(`Review the ${low} low-rated experience${low===1?"":"s"} and contact those customers with a clear recovery plan.`);
+  if(scored[0])actions.push(`Start with “${scored[0].label}”: it appears most often in written feedback. Check whether a process or shift is causing it.`);
+  const unresolved=casesCache.filter(c=>c.status!=="resolved").length;
+  if(unresolved)actions.push(`You have ${unresolved} unresolved case${unresolved===1?"":"s"}. Assign an owner and update each customer on the next step.`);
+  if(!actions.length)actions.push("Keep inviting honest feedback and record the action taken after each concern. More data will make these recommendations more specific.");
+  const actionHost=$("#improvementActions");actionHost.replaceChildren();actions.forEach(a=>{const p=document.createElement("p");p.textContent="✦ "+a;actionHost.append(p);});
+}
+$("#caseStatusFilter").addEventListener("change",renderCases);
+["#feedbackSearch","#feedbackRatingFilter","#feedbackSentimentFilter"].forEach(sel=>$(sel).addEventListener(sel==="#feedbackSearch"?"input":"change",renderFeedback));
 
 $("#add").addEventListener("click", () => { $("#modal").hidden = false; });
 $("#close").addEventListener("click", () => { $("#modal").hidden = true; });
