@@ -1,0 +1,30 @@
+EXPERIENCELOOP — FINAL PACKAGE REVIEW
+
+WHAT WAS CHECKED / FIXED IN THIS PACKAGE
+- JavaScript syntax checked with Node.js.
+- Removed duplicate reminder/report handlers from phase3.js that could create duplicate reminder records and repeated report rendering.
+- Kept the existing reminder, location, team overview and report loaders in app.js as the single source of those handlers.
+- Added safer branch mapping validation and error handling.
+- Made recurring issue signals render without duplicating the section on repeated dashboard refreshes.
+- Removed the staff invitation form because its protected server-side function is not present in this ZIP.
+
+BLOCKERS THAT PREVENT A VERIFIED LIVE/PRODUCTION RELEASE
+1. The ZIP does not contain the referenced Supabase SQL migration files or the supabase/ directory. The database tables/columns required by the app cannot be created or verified from this archive.
+2. The ZIP does not contain the referenced Edge Function source for public-feedback, staff invitations, notification delivery, or scheduled reminders. The public feedback form and invitation/notification functions therefore depend on functions already deployed in your Supabase project.
+3. No connection to your Supabase project was available for live authentication, RLS, database, or email testing. A successful JavaScript syntax check is not an end-to-end test.
+4. Reminder records can be managed only if the required experience_reminders table and policies already exist. Automatic reminder email delivery additionally requires the secure worker and cron setup described in the original deployment notes.
+5. Staff invitation is intentionally not offered in this frontend package. Do not enable it by manually restoring the form unless the protected invite function and role-enforcing RLS policies have been deployed and verified.
+
+DEPLOY SAFELY
+- Back up the current GitHub repository and Supabase database first.
+- Keep config.js in the same directory as index.html. Its publishable key is intended for browser use; never place a service-role key or other secret in it.
+- Upload the frontend files only after confirming that your existing Supabase project already has the required tables, columns, RLS policies and public-feedback function.
+- Do not run migrations from another version of the app or guess SQL definitions. Obtain the exact matching migration files for this release first.
+- After deployment, test sign-in/sign-up, feedback link submission, dashboard load, manual feedback, case updates, customer search, settings, reminder CRUD, location CRUD, branch mapping and CSV export using a test business.
+- Verify RLS with a second test account to ensure one business cannot read or modify another business’s data.
+
+STATUS
+Frontend source review and static fixes: completed.
+Supabase schema/function completeness: blocked by missing source files.
+Live end-to-end and security testing: not performed.
+This package must not be described as fully production-ready until the blockers above are resolved and live tests pass.

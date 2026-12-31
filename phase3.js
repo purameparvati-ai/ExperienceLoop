@@ -1,14 +1,196 @@
-/* ExperienceLoop Phase 3 operational extensions. Requires app.js + config.js. */
-const el3 = { q:s=>document.querySelector(s), esc:s=>String(s??'') };
-async function el3LoadLocations(){const {data,error}=await client.from('experience_locations').select('*').eq('business_id',business.id).order('name');if(error)throw error;return data||[]}
-async function el3LoadTeam(){const host=el3.q('#teamSummary');try{const {data,error}=await client.from('experience_staff').select('id,user_id,role,created_at').eq('business_id',business.id).order('created_at');if(error)throw error;const user=(await client.auth.getUser()).data.user;host.replaceChildren();const owner=document.createElement('p');owner.textContent=`Owner: ${user?.email||'Signed in'}`;host.append(owner);if(!data.length){const p=document.createElement('p');p.textContent='No staff members have joined yet.';host.append(p)}data.forEach(m=>{const row=document.createElement('p');row.textContent=`Staff account · ${m.role} · added ${new Date(m.created_at).toLocaleDateString()}`;host.append(row)})}catch(e){host.textContent=`Could not load team: ${e.message}`}}
-async function el3LoadReminders(){const host=el3.q('#reminderList');host.textContent='Loading reminders…';const {data,error}=await client.from('experience_reminders').select('*').eq('business_id',business.id).order('remind_at');if(error){host.textContent=error.message;return}host.replaceChildren();const now=Date.now();const groups=[['Overdue',data.filter(r=>r.status==='pending'&&new Date(r.remind_at).getTime()<now)],['Upcoming',data.filter(r=>r.status==='pending'&&new Date(r.remind_at).getTime()>=now)],['Completed',data.filter(r=>r.status==='done')],['Cancelled',data.filter(r=>r.status==='cancelled')]];groups.forEach(([label,rows])=>{const h=document.createElement('h4');h.textContent=`${label} (${rows.length})`;host.append(h);if(!rows.length){const p=document.createElement('p');p.className='muted';p.textContent='None';host.append(p)}rows.forEach(r=>{const row=document.createElement('article');row.className='customer-row';const info=document.createElement('div'),b=document.createElement('b'),p=document.createElement('p');b.textContent=r.title;p.textContent=`${new Date(r.remind_at).toLocaleString()} · ${r.status}${r.email_enabled?' · Email '+(r.sent_at?'sent':r.last_error?'failed':'scheduled'):''}${r.notes?' · '+r.notes:''}`;info.append(b,p);if(r.last_error){const er=document.createElement('small');er.className='error';er.textContent=r.last_error;info.append(er)}const actions=document.createElement('div');actions.className='case-actions';const edit=document.createElement('button');edit.className='secondary small';edit.textContent='Edit';edit.onclick=async()=>{const title=prompt('Reminder title',r.title);if(title===null)return;const date=prompt('Date/time (ISO format)',r.remind_at);if(date===null)return;const email=prompt('Recipient email (blank disables email)',r.recipient_email||'');if(email===null)return;const {error}=await client.from('experience_reminders').update({title:title.trim(),remind_at:new Date(date).toISOString(),recipient_email:email.trim()||null,email_enabled:!!email.trim(),sent_at:null,last_error:null,updated_at:new Date().toISOString()}).eq('id',r.id).eq('business_id',business.id);if(error)alert(error.message);else el3LoadReminders()};const toggle=document.createElement('button');toggle.className='secondary small';toggle.textContent=r.status==='done'?'Reopen':'Mark done';toggle.onclick=async()=>{const {error}=await client.from('experience_reminders').update({status:r.status==='done'?'pending':'done'}).eq('id',r.id).eq('business_id',business.id);if(error)alert(error.message);else el3LoadReminders()};const del=document.createElement('button');del.className='secondary small';del.textContent='Delete';del.onclick=async()=>{if(!confirm('Delete this reminder?'))return;const {error}=await client.from('experience_reminders').delete().eq('id',r.id).eq('business_id',business.id);if(error)alert(error.message);else el3LoadReminders()};actions.append(edit,toggle,del);row.append(info,actions);host.append(row)})})}
-async function el3FillMapping(){const locations=await el3LoadLocations();const fb=el3.q('#mappingFeedback'),loc=el3.q('#mappingLocation');if(!fb||!loc)return;fb.replaceChildren();loc.replaceChildren();feedbackCache.forEach(f=>{const o=document.createElement('option');o.value=f.id;o.textContent=`${f.customer_profiles?.display_name||'Customer'} · ${String(f.message||'').slice(0,70)}`;fb.append(o)});locations.filter(l=>l.is_active).forEach(l=>{const o=document.createElement('option');o.value=l.id;o.textContent=l.name;loc.append(o)})}
-async function el3LoadReports(){await oldRenderPhase3Reports();const host=el3.q('#advancedReportDetails');if(!host)return;host.replaceChildren();const locations=await el3LoadLocations();const byLoc=locations.map(l=>{const f=feedbackCache.filter(x=>x.location_id===l.id),c=casesCache.filter(x=>x.location_id===l.id),r=f.filter(x=>x.rating!=null);return {name:l.name,count:f.length,avg:r.length?(r.reduce((a,x)=>a+Number(x.rating),0)/r.length).toFixed(2):'—',cases:c.length,open:c.filter(x=>x.status!=='resolved').length}});const h=document.createElement('h4');h.textContent='Branch performance';host.append(h);if(!byLoc.length){const p=document.createElement('p');p.textContent='Add branches to compare performance.';host.append(p)}byLoc.forEach(x=>{const p=document.createElement('p');p.textContent=`${x.name}: ${x.count} feedback · ${x.avg}/5 average · ${x.cases} cases (${x.open} open)`;host.append(p)});const staff=await client.from('experience_staff').select('user_id,role').eq('business_id',business.id);const sh=document.createElement('h4');sh.textContent='Staff case workload';host.append(sh);(staff.data||[]).forEach(s=>{const assigned=casesCache.filter(c=>c.assigned_user_id===s.user_id);const p=document.createElement('p');p.textContent=`${s.role}: ${assigned.length} assigned cases · ${assigned.filter(c=>c.status==='resolved').length} resolved`;host.append(p)});const months={};feedbackCache.forEach(f=>{const k=new Date(f.created_at).toISOString().slice(0,7);months[k]=(months[k]||0)+1});const mh=document.createElement('h4');mh.textContent='Monthly feedback trend';host.append(mh);Object.entries(months).sort(([a],[b])=>a.localeCompare(b)).slice(-12).forEach(([m,n])=>{const p=document.createElement('p');p.textContent=`${m}: ${n} feedback`;host.append(p)})}
-function el3InsightRootCauses(){const terms={Waiting:['wait','waiting','delay','queue','late'],Staff:['staff','employee','rude','behaviour','behavior','support'],Quality:['quality','broken','poor','damaged','wrong'],Billing:['bill','billing','price','charged','refund','payment'],Communication:['reply','response','communication','contact','call']};const rows=feedbackCache.filter(f=>Number(f.rating)<=3||f.sentiment==='negative');const results=Object.entries(terms).map(([name,words])=>({name,count:rows.filter(f=>words.some(w=>(f.message||'').toLowerCase().includes(w))).length})).filter(x=>x.count).sort((a,b)=>b.count-a.count);const host=el3.q('#insightThemes');if(!host)return;const h=document.createElement('h4');h.textContent='Recurring issue signals';host.append(h);results.slice(0,5).forEach(x=>{const p=document.createElement('p');p.textContent=`${x.name}: mentioned in ${x.count} low/negative feedback item(s). Review examples and confirm the cause with your team.`;host.append(p)});if(!results.length){const p=document.createElement('p');p.textContent='No repeated keyword pattern detected in low/negative feedback yet.';host.append(p)}}
-const oldRenderInsights=window.renderInsights;if(typeof oldRenderInsights==='function'){window.renderInsights=function(...args){oldRenderInsights(...args);el3InsightRootCauses()}}
-const oldRenderPhase3Reports=window.renderPhase3Reports;window.renderPhase3Reports=async function(){await oldRenderPhase3Reports();await el3LoadReports()};
-const oldSetPage3=window.setPage;window.setPage=function(page){oldSetPage3(page);if(page==='team')el3LoadTeam();if(page==='reminders')el3LoadReminders();if(page==='locations')el3FillMapping();if(page==='reports')el3LoadReports()};
-const reminderForm=el3.q('#reminderForm');reminderForm?.addEventListener('submit',async e=>{e.preventDefault();const f=new FormData(reminderForm),email=String(f.get('recipient_email')||'').trim(),remindAt=new Date(String(f.get('remind_at')));if(Number.isNaN(remindAt.getTime()))return say(el3.q('#reminderMessage'),'Choose a valid reminder date and time.',true);const {error}=await client.from('experience_reminders').insert({business_id:business.id,title:String(f.get('title')).trim(),notes:String(f.get('notes')||'').trim()||null,remind_at:remindAt.toISOString(),recipient_email:email||null,email_enabled:!!f.get('email_enabled')&&!!email,created_by:(await client.auth.getUser()).data.user.id});if(error)return say(el3.q('#reminderMessage'),error.message,true);reminderForm.reset();say(el3.q('#reminderMessage'),email?'Reminder saved with email notification.':'Reminder saved.');el3LoadReminders()});
-el3.q('#teamInviteForm')?.addEventListener('submit',async e=>{e.preventDefault();const f=new FormData(e.currentTarget),btn=e.currentTarget.querySelector('button');btn.disabled=true;say(el3.q('#teamInviteMessage'),'Sending invitation…');try{const {data,error}=await client.functions.invoke('invite-experience-staff',{body:{email:String(f.get('email')).trim(),role:String(f.get('role'))}});if(error)throw error;if(!data?.ok)throw Error(data?.error||'Invitation failed');say(el3.q('#teamInviteMessage'),data.message);e.currentTarget.reset();el3LoadTeam()}catch(err){say(el3.q('#teamInviteMessage'),err.message,true)}finally{btn.disabled=false}});
-el3.q('#mappingForm')?.addEventListener('submit',async e=>{e.preventDefault();const f=new FormData(e.currentTarget),feedback_id=String(f.get('feedback_id')),location_id=String(f.get('location_id'));const {error}=await client.from('experience_feedback').update({location_id}).eq('id',feedback_id).eq('business_id',business.id);if(error)return say(el3.q('#mappingMessage'),error.message,true);await client.from('experience_cases').update({location_id}).eq('feedback_id',feedback_id).eq('business_id',business.id);say(el3.q('#mappingMessage'),'Branch assignment saved.');await loadDashboard();el3FillMapping()});
+/* ExperienceLoop Phase 3 frontend enhancements.
+   Core reminder/location/team/report loaders and form handlers live in app.js.
+   This file intentionally adds only branch mapping, report details and issue signals,
+   avoiding duplicate submit handlers and repeated report rendering.
+*/
+const el3 = { q: (selector) => document.querySelector(selector) };
+
+async function el3LoadLocationsForMapping() {
+  const { data, error } = await client.from('experience_locations')
+    .select('id,name,is_active').eq('business_id', business.id).order('name');
+  if (error) throw error;
+  return data || [];
+}
+
+async function el3FillMapping() {
+  const feedbackSelect = el3.q('#mappingFeedback');
+  const locationSelect = el3.q('#mappingLocation');
+  if (!feedbackSelect || !locationSelect || !business) return;
+  try {
+    const locations = await el3LoadLocationsForMapping();
+    feedbackSelect.replaceChildren();
+    locationSelect.replaceChildren();
+    for (const feedback of feedbackCache) {
+      const option = document.createElement('option');
+      option.value = feedback.id;
+      const customerName = feedback.customer_profiles?.display_name || 'Customer';
+      option.textContent = `${customerName} · ${String(feedback.message || '').slice(0, 70)}`;
+      feedbackSelect.append(option);
+    }
+    for (const location of locations.filter(item => item.is_active)) {
+      const option = document.createElement('option');
+      option.value = location.id;
+      option.textContent = location.name;
+      locationSelect.append(option);
+    }
+    const form = el3.q('#mappingForm');
+    const button = form?.querySelector('button[type="submit"]');
+    const unavailable = !feedbackCache.length || !locations.some(item => item.is_active);
+    if (button) button.disabled = unavailable;
+    if (!feedbackCache.length) say(el3.q('#mappingMessage'), 'No feedback is available to assign yet.');
+    else if (!locations.some(item => item.is_active)) say(el3.q('#mappingMessage'), 'Add and activate a location before assigning feedback.');
+    else say(el3.q('#mappingMessage'), '');
+  } catch (error) {
+    say(el3.q('#mappingMessage'), `Could not load branch options: ${error.message}`, true);
+  }
+}
+
+function el3InsightRootCauses() {
+  const host = el3.q('#insightThemes');
+  if (!host) return;
+  host.querySelector('[data-experienceloop-root-causes]')?.remove();
+  const terms = {
+    Waiting: ['wait', 'waiting', 'delay', 'queue', 'late'],
+    Staff: ['staff', 'employee', 'rude', 'behaviour', 'behavior', 'support'],
+    Quality: ['quality', 'broken', 'poor', 'damaged', 'wrong'],
+    Billing: ['bill', 'billing', 'price', 'charged', 'refund', 'payment'],
+    Communication: ['reply', 'response', 'communication', 'contact', 'call']
+  };
+  const rows = feedbackCache.filter(item => Number(item.rating) <= 3 || item.sentiment === 'negative');
+  const results = Object.entries(terms).map(([name, words]) => ({
+    name,
+    count: rows.filter(item => words.some(word => (item.message || '').toLowerCase().includes(word))).length
+  })).filter(item => item.count).sort((a, b) => b.count - a.count);
+  const section = document.createElement('section');
+  section.dataset.experienceloopRootCauses = 'true';
+  const heading = document.createElement('h4');
+  heading.textContent = 'Recurring issue signals';
+  section.append(heading);
+  if (!results.length) {
+    const p = document.createElement('p');
+    p.textContent = 'No repeated keyword pattern detected in low/negative feedback yet.';
+    section.append(p);
+  } else {
+    for (const result of results.slice(0, 5)) {
+      const p = document.createElement('p');
+      p.textContent = `${result.name}: mentioned in ${result.count} low/negative feedback item(s). Review examples and confirm the cause with your team.`;
+      section.append(p);
+    }
+  }
+  host.append(section);
+}
+
+function el3RenderAdvancedDetails() {
+  const host = el3.q('#advancedReportDetails');
+  if (!host || !business) return;
+  host.replaceChildren();
+  const heading = document.createElement('h4');
+  heading.textContent = 'Branch performance';
+  host.append(heading);
+  const locations = window.__experienceLoopLocations || [];
+  if (!locations.length) {
+    const p = document.createElement('p');
+    p.textContent = 'Add branches and assign feedback to see branch-level performance.';
+    host.append(p);
+  }
+  for (const location of locations) {
+    const feedback = feedbackCache.filter(item => item.location_id === location.id);
+    const cases = casesCache.filter(item => item.location_id === location.id);
+    const rated = feedback.filter(item => item.rating !== null && item.rating !== undefined);
+    const average = rated.length ? (rated.reduce((sum, item) => sum + Number(item.rating), 0) / rated.length).toFixed(2) : '—';
+    const p = document.createElement('p');
+    p.textContent = `${location.name}: ${feedback.length} feedback · ${average}/5 average · ${cases.length} cases (${cases.filter(item => item.status !== 'resolved').length} open)`;
+    host.append(p);
+  }
+  const trendHeading = document.createElement('h4');
+  trendHeading.textContent = 'Monthly feedback trend';
+  host.append(trendHeading);
+  const months = {};
+  for (const item of feedbackCache) {
+    const date = new Date(item.created_at);
+    if (Number.isNaN(date.getTime())) continue;
+    const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+    months[key] = (months[key] || 0) + 1;
+  }
+  const entries = Object.entries(months).sort(([a], [b]) => a.localeCompare(b)).slice(-12);
+  if (!entries.length) {
+    const p = document.createElement('p');
+    p.textContent = 'Monthly trend will appear after feedback is received.';
+    host.append(p);
+  }
+  for (const [month, count] of entries) {
+    const p = document.createElement('p');
+    p.textContent = `${month}: ${count} feedback`;
+    host.append(p);
+  }
+}
+
+// Add the keyword analysis after the existing insights render, without replacing it.
+const el3BaseRenderInsights = window.renderInsights;
+if (typeof el3BaseRenderInsights === 'function') {
+  window.renderInsights = function (...args) {
+    const result = el3BaseRenderInsights.apply(this, args);
+    el3InsightRootCauses();
+    return result;
+  };
+}
+
+// Keep the existing report loader and append branch/month details once per visit.
+const el3BaseRenderReports = window.renderPhase3Reports;
+if (typeof el3BaseRenderReports === 'function') {
+  window.renderPhase3Reports = async function (...args) {
+    await el3BaseRenderReports.apply(this, args);
+    try {
+      window.__experienceLoopLocations = await el3LoadLocationsForMapping();
+    } catch (error) {
+      window.__experienceLoopLocations = [];
+      const host = el3.q('#advancedReportDetails');
+      if (host) host.textContent = `Branch report unavailable: ${error.message}`;
+      return;
+    }
+    el3RenderAdvancedDetails();
+  };
+}
+
+// The original page handler already loads reminders, locations, reports and team.
+// Only the mapping dropdown needs an additional refresh when Locations is opened.
+const el3BaseSetPage = window.setPage;
+if (typeof el3BaseSetPage === 'function') {
+  window.setPage = function (page, ...args) {
+    const result = el3BaseSetPage.call(this, page, ...args);
+    if (page === 'locations') el3FillMapping();
+    return result;
+  };
+}
+
+const mappingForm = el3.q('#mappingForm');
+mappingForm?.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (!business) return;
+  const form = event.currentTarget;
+  const button = form.querySelector('button[type="submit"]');
+  const values = new FormData(form);
+  const feedbackId = String(values.get('feedback_id') || '');
+  const locationId = String(values.get('location_id') || '');
+  if (!feedbackId || !locationId) {
+    say(el3.q('#mappingMessage'), 'Choose both feedback and an active location.', true);
+    return;
+  }
+  button.disabled = true;
+  say(el3.q('#mappingMessage'), 'Saving branch assignment…');
+  try {
+    const { error: feedbackError } = await client.from('experience_feedback')
+      .update({ location_id: locationId }).eq('id', feedbackId).eq('business_id', business.id);
+    if (feedbackError) throw feedbackError;
+    const { error: caseError } = await client.from('experience_cases')
+      .update({ location_id: locationId }).eq('feedback_id', feedbackId).eq('business_id', business.id);
+    if (caseError) throw caseError;
+    say(el3.q('#mappingMessage'), 'Branch assignment saved.');
+    await loadDashboard();
+    await el3FillMapping();
+  } catch (error) {
+    say(el3.q('#mappingMessage'), `Could not save branch assignment: ${error.message}`, true);
+  } finally {
+    button.disabled = false;
+  }
+});
