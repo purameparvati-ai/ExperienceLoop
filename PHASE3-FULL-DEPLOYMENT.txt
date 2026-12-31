@@ -1,0 +1,39 @@
+EXPERIENCELOOP — CONSOLIDATED PHASE 3 UPDATE
+
+CONTENTS
+- index.html, styles.css, app.js: existing application retained and extended.
+- phase3.js: reminder email fields, overdue/upcoming/completed grouping, team invite UI, branch mapping, monthly/branch/staff report panels, recurring issue keyword analysis.
+- supabase/phase3-full-upgrade.sql: schema additions, membership helpers, RLS policies and grants.
+- supabase/functions/invite-experience-staff: owner-authenticated staff invitation via Supabase Admin API.
+- supabase/functions/dispatch-experience-reminders: secret-protected due-reminder email dispatcher using Resend, with success/failure logs.
+
+IMPORTANT PRESERVATION
+Keep your existing config.js in the same folder as index.html. It is intentionally not included in this ZIP. Never put the Supabase service-role key in config.js or any browser file.
+
+DEPLOY ORDER
+1. Back up the current GitHub repository and Supabase database first.
+2. Upload index.html, styles.css, app.js and phase3.js to the existing GitHub Pages repository. Keep config.js unchanged.
+3. In Supabase SQL Editor, run supabase/phase3-full-upgrade.sql after the existing Phase 1, Phase 2 and Phase 3 foundation SQL files.
+4. Deploy Edge Function invite-experience-staff. Set/retain SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY as server-side function secrets. Never expose the service role key in the website.
+5. Deploy Edge Function dispatch-experience-reminders. Set server-side secrets SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, RESEND_API_KEY, RESEND_FROM_EMAIL and a long random REMINDER_WORKER_SECRET.
+6. Configure a Supabase Scheduled Function / cron job to POST to https://YOUR_PROJECT_REF.supabase.co/functions/v1/dispatch-experience-reminders every 5 minutes with header x-worker-secret: YOUR_REMINDER_WORKER_SECRET. Do not put the secret in frontend code.
+7. Test with a real staff email and a reminder scheduled a few minutes ahead. Verify invitation email, reminder email, and experience_reminder_logs entries.
+
+FEATURES IN THIS PACKAGE
+- Reminder create/edit/complete/reopen/delete; upcoming/overdue/completed groups; optional due email and error/sent state; server-side dispatcher and delivery logs.
+- Owner-triggered staff invitation through Supabase Auth; staff membership role records; member read/write policies for core workspace records.
+- Branch creation/activation from existing UI; manual mapping of feedback to branch; linked cases inherit the branch; branch report summary.
+- Monthly feedback counts and staff assigned-case workload report; CSV export remains available.
+- Recurring issue signals from low/negative feedback keyword groups and coaching prompts. This is explainable rule-based analysis, NOT generative AI.
+- Existing Phase 1/2 screens and flows retained; overdue case indicator retained.
+
+REMAINING EXTERNAL/ENVIRONMENT DEPENDENCIES
+- Email dispatch only runs after the Edge Function is deployed and a cron schedule is configured. This ZIP cannot configure your Supabase project remotely.
+- Staff invitations require Supabase Auth email delivery to be configured and invite redirect URLs to include your GitHub Pages origin.
+- Supabase RLS policies in this migration grant members operational access to business records; review the roles and policies before inviting untrusted users. Role granularity (e.g. staff read-only vs manager edit) is not fully differentiated in this release.
+- Branch attribution for historical feedback is manual. Public feedback submissions are not automatically tied to a branch unless the public form/function is further extended to pass a selected location.
+- Generative AI is not included; no AI provider key/model endpoint was available. The insight panel explicitly uses local keyword-based signals.
+- No live deployment or real email delivery test has been performed against your Supabase project from this build environment.
+
+ROLLBACK
+Restore the backed-up frontend files and database backup if migration or deployment causes unexpected behavior. Do not drop the added columns/tables until dependent functions and data have been reviewed.
