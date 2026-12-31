@@ -1,0 +1,47 @@
+EXPERIENCELOOP PHASE 2 — EMAIL + SMS NOTIFICATION UPDATE
+
+IMPORTANT
+- Keep your existing config.js unchanged. It is intentionally not included in this ZIP.
+- Do not expose or paste any secret keys into app.js, index.html, GitHub Pages, or chat.
+- This update adds automatic owner email notifications for every new public feedback submission, and owner SMS notifications when SMS is enabled and a valid phone number is saved.
+- The separate send-experience-email function is an authenticated test-email endpoint; it is not used to send public feedback alerts.
+- SMS delivery depends on Twilio account status, destination eligibility, India route/DLT requirements and trial verification. Deployment alone does not prove delivery.
+
+STEP 1 — SQL MIGRATION
+1. Open Supabase > SQL Editor > New query.
+2. Paste and run supabase/phase2-notifications.sql.
+3. Do not rerun other old migrations unless needed.
+
+STEP 2 — UPDATE PUBLIC FEEDBACK FUNCTION
+1. Supabase > Edge Functions > public-feedback.
+2. Replace its complete index.ts with supabase/functions/public-feedback/index.ts from this package.
+3. Deploy the function. Do not delete it or change its name.
+
+STEP 3 — UPDATE EMAIL TEST FUNCTION
+1. Supabase > Edge Functions > send-experience-email.
+2. Replace its complete index.ts with supabase/functions/send-experience-email/index.ts.
+3. Deploy the function.
+
+STEP 4 — SET OWNER SMS DETAILS
+Run this SQL after replacing values with your own business details (E.164 phone format, e.g. +91...):
+UPDATE public.businesses
+SET notification_phone = '+91XXXXXXXXXX',
+    sms_notifications_enabled = true,
+    email_notifications_enabled = true
+WHERE owner_id = auth.uid();
+
+Run this only in SQL Editor while signed in as the project owner; if auth.uid() is null in SQL Editor, use your business row id in a WHERE id = 'YOUR_BUSINESS_UUID' clause. Do not send your phone or business UUID to anyone.
+
+STEP 5 — TEST
+1. Submit a real test feedback through the public feedback link.
+2. Check the business owner's email inbox and spam folder.
+3. If SMS enabled, check Twilio message logs and phone inbox.
+4. Check Supabase table notification_delivery_logs for sent/failed outcomes.
+5. Resend's onboarding@resend.dev sender only supports verified recipient addresses. For real customer production use, verify your own sending domain in Resend and update RESEND_FROM_EMAIL.
+6. Twilio trial may only send to verified numbers. India SMS may require DLT registration, approved sender ID/templates and a paid account.
+
+SCOPE / HONEST STATUS
+- New public-feedback email/SMS notification dispatch is implemented server-side.
+- Existing dashboard manual feedback and recovery-case updates are not yet wired to send notifications; this package's automatic trigger is public feedback submissions. Do not describe case-update, resolution-confirmation or scheduled follow-up messages as live until separately implemented and tested.
+- The browser test function sends a test email to the authenticated business owner's login email only.
+- Do not change RLS or put service-role credentials in the browser.
