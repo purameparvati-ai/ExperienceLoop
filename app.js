@@ -36,6 +36,49 @@ async function loadLocations(){const host=$('#locationList');host.textContent='L
 $('#locationForm').addEventListener('submit',async e=>{e.preventDefault();const f=new FormData(e.currentTarget);const {error}=await client.from('experience_locations').insert({business_id:business.id,name:String(f.get('name')).trim(),address:String(f.get('address')).trim()||null});if(error){say($('#locationMessage'),error.message,true);return}e.currentTarget.reset();say($('#locationMessage'),'Location saved.');loadLocations()});
 async function loadTeam(){const host=$('#teamSummary');const {data,error}=await client.from('experience_staff').select('id,role,created_at').eq('business_id',business.id);if(error){host.textContent='Team tables unavailable. Run phase3-complete.sql first.';return}host.innerHTML=`<p>Owner account: <b>${esc((await client.auth.getUser()).data.user?.email||'Signed in')}</b></p><p>Active staff memberships: <b>${data.length}</b></p><p>Role records: ${data.map(x=>esc(x.role)).join(', ')||'None yet'}</p>`}
 $('#exportReport').addEventListener('click',()=>{const rows=[['Metric','Value'],['Business',business.name],['Feedback count',feedbackCache.length],['Average rating',($('#reportAverage').textContent)],['Resolution rate',$('#reportResolution').textContent],['Open cases',$('#reportOpen').textContent],['Overdue cases',$('#reportOverdue').textContent]];const csv=rows.map(r=>r.map(v=>'"'+String(v??'').replaceAll('"','""')+'"').join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='experienceloop-report.csv';a.click();URL.revokeObjectURL(a.href)});
+
+// Core reminder creation handler: keep this in app.js so the form is wired even if phase3.js fails to load.
+const coreReminderForm=$('#reminderForm');
+if(coreReminderForm){
+  coreReminderForm.addEventListener('submit',async e=>{
+    e.preventDefault();
+    e.stopPropagation();
+    const form=e.currentTarget, f=new FormData(form);
+    const title=String(f.get('title')||'').trim();
+    const notes=String(f.get('notes')||'').trim();
+    const email=String(f.get('recipient_email')||'').trim();
+    const remindAt=new Date(String(f.get('remind_at')||''));
+    const btn=form.querySelector('button[type="submit"]');
+    if(!business?.id){say($('#reminderMessage'),'Your workspace is not ready. Please sign in again.',true);return}
+    if(!title){say($('#reminderMessage'),'Enter a reminder title.',true);return}
+    if(Number.isNaN(remindAt.getTime())){say($('#reminderMessage'),'Choose a valid reminder date and time.',true);return}
+    btn.disabled=true;
+    say($('#reminderMessage'),'Saving reminder…');
+    try{
+      const {data:{user},error:userError}=await client.auth.getUser();
+      if(userError)throw userError;
+      if(!user)throw Error('Your session has expired. Please sign in again.');
+      const {error}=await client.from('experience_reminders').insert({
+        business_id:business.id,
+        title,
+        notes:notes||null,
+        remind_at:remindAt.toISOString(),
+        recipient_email:email||null,
+        email_enabled:!!f.get('email_enabled')&&!!email,
+        created_by:user.id
+      });
+      if(error)throw error;
+      form.reset();
+      say($('#reminderMessage'),'Reminder saved successfully.');
+      await loadReminders();
+    }catch(err){
+      say($('#reminderMessage'),err.message||'Could not save reminder.',true);
+    }finally{
+      btn.disabled=false;
+    }
+  });
+}
+
 const oldSetPage=setPage;setPage=function(page){oldSetPage(page);if(page==='reminders')loadReminders();if(page==='locations')loadLocations();if(page==='team')loadTeam();if(page==='reports')renderPhase3Reports()};
 async function copyField(id,btn){try{await navigator.clipboard.writeText($(id).value);const old=btn.textContent;btn.textContent='Copied!';setTimeout(()=>btn.textContent=old,1600)}catch{$(id).select();document.execCommand('copy')}}$('#copyFeedbackUrl').addEventListener('click',e=>copyField('#publicFeedbackUrl',e.currentTarget));$('#copySettingsUrl').addEventListener('click',e=>copyField('#settingsFeedbackUrl',e.currentTarget));
 async function showPublicFeedback(){ $('#publicFeedbackScreen').hidden=false;$('#authScreen').hidden=true;$('#appShell').hidden=true;const slug=new URLSearchParams(location.search).get('feedback');if(!slug){say($('#publicMessage'),'This feedback link is incomplete.',true);$('#publicSubmit').disabled=true;return}const publicForm=$('#publicFeedbackForm');publicForm.addEventListener('submit',async e=>{e.preventDefault();const form=e.currentTarget;const f=new FormData(form),payload={slug,name:String(f.get('name')||'').trim(),email:String(f.get('email')||'').trim()||null,rating:Number(f.get('rating')),message:String(f.get('message')||'').trim()},btn=$('#publicSubmit');btn.disabled=true;say($('#publicMessage'),'Sending your feedback…');try{const {data,error}=await client.functions.invoke('public-feedback',{body:payload});if(error)throw error;if(!data?.ok)throw Error(data?.error||'Feedback could not be submitted.');form.reset();say($('#publicMessage'),'Thank you. Your feedback has been shared with the business.');form.querySelectorAll('input,textarea,select,button').forEach(el=>el.disabled=true)}catch(err){say($('#publicMessage'),err.message||'Could not send feedback. Please try again.',true);btn.disabled=false}})}
