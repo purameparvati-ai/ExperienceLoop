@@ -3,3 +3,5 @@
 
 /* Phase 1 workflow controls */
 .case-actions input{min-width:145px;max-width:190px;padding:10px;border:1px solid #e7e2dc;border-radius:10px;background:#fff;color:inherit}.case-actions select{max-width:190px}.reply-list{display:grid;gap:12px;margin-top:12px}.reply-list textarea{width:100%;margin:10px 0;min-height:90px}.case .detail-note{white-space:pre-wrap}.case .priority.high{font-weight:700}.case small{line-height:1.6}
+/* Phase 3 workspace additions */
+#page-reminders .settings-form,#page-locations .settings-form{max-width:620px;background:#faf7f3;border:1px solid var(--line);border-radius:12px;padding:16px;margin:16px 0 20px}#page-reminders .customer-row,#page-locations .customer-row{border-top:1px solid var(--line)}#page-team .action-list p{background:#faf7f3;padding:12px;border-radius:9px;margin:8px 0;font-size:13px}
