@@ -115,12 +115,30 @@ async function processAuthCallback(){
   const hash=new URLSearchParams(location.hash.replace(/^#/,''));
   const code=query.get('code');
   const tokenHash=query.get('token_hash');
-  const type=query.get('type')||hash.get('type')||(tokenHash?'invite':'');
-  if(code){const {error}=await client.auth.exchangeCodeForSession(code);if(error)throw error;}
-  else if(tokenHash){const {error}=await client.auth.verifyOtp({token_hash:tokenHash,type});if(error)throw error;}
-  else if(hash.get('access_token')&&hash.get('refresh_token')){const {error}=await client.auth.setSession({access_token:hash.get('access_token'),refresh_token:hash.get('refresh_token')});if(error)throw error;}
-  const {data:{session},error}=await client.auth.getSession();if(error)throw error;
-  return {session,isInvite:type==='invite'||authLinkType()==='invite'||!!(session?.user?.user_metadata?.experience_role)};
+  const callbackType=query.get('type')||hash.get('type')||(tokenHash?'invite':'');
+  let callbackProcessed=false;
+  // config.js disables Supabase's automatic URL detection so this callback is handled exactly once here.
+  if(code){
+    const {data,error}=await client.auth.exchangeCodeForSession(code);
+    if(error)throw error;
+    callbackProcessed=!!data?.session;
+  }else if(tokenHash){
+    const {data,error}=await client.auth.verifyOtp({token_hash:tokenHash,type:callbackType||'invite'});
+    if(error)throw error;
+    callbackProcessed=!!data?.session;
+  }else if(hash.get('access_token')&&hash.get('refresh_token')){
+    const {data,error}=await client.auth.setSession({access_token:hash.get('access_token'),refresh_token:hash.get('refresh_token')});
+    if(error)throw error;
+    callbackProcessed=!!data?.session;
+  }
+  const {data:{session},error}=await client.auth.getSession();
+  if(error)throw error;
+  const role=session?.user?.user_metadata?.experience_role;
+  const invitedBusinessId=session?.user?.user_metadata?.business_id||session?.user?.user_metadata?.businessId;
+  const isInvite=callbackType==='invite'||callbackProcessed&&!!(role||invitedBusinessId)||!!(role||invitedBusinessId);
+  // Remove one-time callback credentials from the address bar after successful exchange.
+  if(callbackProcessed){history.replaceState(null,'',location.pathname+(query.has('feedback')?location.search:''));}
+  return {session,isInvite};
 }
 function showInvitePasswordSetup(){
   const auth=$('#authScreen');const oldForm=$('#authForm');if(oldForm)oldForm.hidden=true;
