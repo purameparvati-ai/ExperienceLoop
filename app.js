@@ -82,5 +82,27 @@ if(coreReminderForm){
 const oldSetPage=setPage;setPage=function(page){oldSetPage(page);if(page==='reminders')loadReminders();if(page==='locations')loadLocations();if(page==='team')loadTeam();if(page==='reports')renderPhase3Reports()};
 async function copyField(id,btn){try{await navigator.clipboard.writeText($(id).value);const old=btn.textContent;btn.textContent='Copied!';setTimeout(()=>btn.textContent=old,1600)}catch{$(id).select();document.execCommand('copy')}}$('#copyFeedbackUrl').addEventListener('click',e=>copyField('#publicFeedbackUrl',e.currentTarget));$('#copySettingsUrl').addEventListener('click',e=>copyField('#settingsFeedbackUrl',e.currentTarget));
 async function showPublicFeedback(){ $('#publicFeedbackScreen').hidden=false;$('#authScreen').hidden=true;$('#appShell').hidden=true;const slug=new URLSearchParams(location.search).get('feedback');if(!slug){say($('#publicMessage'),'This feedback link is incomplete.',true);$('#publicSubmit').disabled=true;return}const publicForm=$('#publicFeedbackForm');publicForm.addEventListener('submit',async e=>{e.preventDefault();const form=e.currentTarget;const f=new FormData(form),payload={slug,name:String(f.get('name')||'').trim(),email:String(f.get('email')||'').trim()||null,rating:Number(f.get('rating')),message:String(f.get('message')||'').trim()},btn=$('#publicSubmit');btn.disabled=true;say($('#publicMessage'),'Sending your feedback…');try{const {data,error}=await client.functions.invoke('public-feedback',{body:payload});if(error)throw error;if(!data?.ok)throw Error(data?.error||'Feedback could not be submitted.');form.reset();say($('#publicMessage'),'Thank you. Your feedback has been shared with the business.');form.querySelectorAll('input,textarea,select,button').forEach(el=>el.disabled=true)}catch(err){say($('#publicMessage'),err.message||'Could not send feedback. Please try again.',true);btn.disabled=false}})}
-async function signOut(){await client.auth.signOut();business=null;showAuth()}$('#signOut').addEventListener('click',signOut);$('#settingsSignOut').addEventListener('click',signOut);client.auth.onAuthStateChange((_event,session)=>{if(!session)showAuth()});
-(async()=>{if(new URLSearchParams(location.search).has('feedback'))return showPublicFeedback();const {data:{session}}=await client.auth.getSession();if(session){try{await showApp()}catch(err){alert(`Could not load your business: ${err.message}`)}}else showAuth()})();
+function authLinkType(){const hash=new URLSearchParams(location.hash.replace(/^#/,'')).get('type');const query=new URLSearchParams(location.search).get('type');return hash||query||''}
+function showInvitePasswordSetup(){
+  const auth=$('#authScreen');
+  const oldForm=$('#authForm'); if(oldForm) oldForm.hidden=true;
+  const switcher=$('#switchText')?.parentElement; if(switcher) switcher.hidden=true;
+  let panel=$('#invitePasswordPanel');
+  if(!panel){
+    panel=document.createElement('section'); panel.id='invitePasswordPanel'; panel.className='panel';
+    panel.innerHTML=`<h2>Set your staff password</h2><p>Your invitation is verified. Create a password to finish activating your ExperienceLoop staff account.</p><form id="invitePasswordForm" class="settings-form"><label>New password<input name="password" type="password" minlength="8" autocomplete="new-password" required placeholder="At least 8 characters"></label><label>Confirm password<input name="confirm" type="password" minlength="8" autocomplete="new-password" required placeholder="Re-enter password"></label><button type="submit">Activate staff account</button><p id="invitePasswordMessage" class="message" role="status"></p></form>`;
+    auth.append(panel);
+    $('#invitePasswordForm').addEventListener('submit',async e=>{
+      e.preventDefault(); const f=new FormData(e.currentTarget); const password=String(f.get('password')||''); const confirm=String(f.get('confirm')||''); const msg=$('#invitePasswordMessage'); const btn=e.currentTarget.querySelector('button');
+      if(password.length<8){say(msg,'Password must be at least 8 characters.',true);return}
+      if(password!==confirm){say(msg,'Passwords do not match.',true);return}
+      btn.disabled=true; say(msg,'Activating your account…');
+      try{const {data:{session},error:sessionError}=await client.auth.getSession();if(sessionError)throw sessionError;if(!session)throw Error('Invitation session is missing or expired. Ask the workspace owner to send a new invitation.');const {error}=await client.auth.updateUser({password});if(error)throw error;history.replaceState(null,'',location.pathname+location.search);panel.remove();if(oldForm)oldForm.hidden=false;if(switcher)switcher.hidden=false;await showApp();alert('Staff account activated. You are now signed in.');}
+      catch(err){say(msg,err.message||'Could not activate account.',true)}finally{btn.disabled=false}
+    });
+  }
+  panel.hidden=false;
+}
+async function signOut(){await client.auth.signOut();business=null;showAuth()}$('#signOut').addEventListener('click',signOut);$('#settingsSignOut').addEventListener('click',signOut);
+client.auth.onAuthStateChange((_event,session)=>{if(!session)showAuth()});
+(async()=>{if(new URLSearchParams(location.search).has('feedback'))return showPublicFeedback();const {data:{session},error}=await client.auth.getSession();if(error){showAuth();return}if(authLinkType()==='invite'){if(session)showInvitePasswordSetup();else{showAuth();say($('#authMessage'),'Invitation session could not be verified. Open the newest invitation email link, or ask the owner to resend it.',true)}return}if(session){try{await showApp()}catch(err){alert(`Could not load your business: ${err.message}`)}}else showAuth()})();
