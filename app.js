@@ -8,7 +8,34 @@ function esc(s){return String(s??'')}
 function setMode(next){mode=next;$('#authTitle').textContent=mode==='signup'?'Create your account':'Welcome back';$('#authHint').textContent=mode==='signup'?'Start listening to your customers.':'Sign in to manage your customer experience.';$('#authSubmit').textContent=mode==='signup'?'Create account':'Sign in';$('#businessNameWrap').hidden=mode!=='signup';$('#switchText').textContent=mode==='signup'?'Already have an account?':'New to ExperienceLoop?';$('#switchMode').textContent=mode==='signup'?'Sign in':'Create account';say($('#authMessage'),'')}
 $('#switchMode').addEventListener('click',()=>setMode(mode==='signup'?'signin':'signup'));
 $('#authForm').addEventListener('submit',async e=>{e.preventDefault();const f=new FormData(e.currentTarget),email=String(f.get('email')).trim(),password=String(f.get('password')),name=String(f.get('businessName')||'').trim(),btn=$('#authSubmit');btn.disabled=true;say($('#authMessage'),mode==='signup'?'Creating account…':'Signing in…');try{if(mode==='signup'){if(!name)throw Error('Please enter your business name.');const {data,error}=await client.auth.signUp({email,password,options:{data:{business_name:name}}});if(error)throw error;if(!data.session){say($('#authMessage'),'Account created. Check your email to confirm it, then sign in.');return}await ensureBusiness(data.user,name)}else{const {error}=await client.auth.signInWithPassword({email,password});if(error)throw error}await showApp()}catch(err){say($('#authMessage'),err.message||'Something went wrong.',true)}finally{btn.disabled=false}});
-async function ensureBusiness(user,name){const {data,error}=await client.from('businesses').select('*').eq('owner_id',user.id).limit(1).maybeSingle();if(error)throw error;if(data){business=data;return}const {data:membership,error:me}=await client.from('experience_staff').select('business_id,businesses(*)').eq('user_id',user.id).limit(1).maybeSingle();if(!me&&membership?.businesses){business=membership.businesses;return}if(me&&me.code!=='PGRST116')throw me;const {data:created,error:e}=await client.from('businesses').insert({owner_id:user.id,name:name||user.user_metadata?.business_name||user.email.split('@')[0],timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC'}).select().single();if(e)throw e;business=created}
+async function ensureBusiness(user,name){
+  // First resolve a staff invitation's business; never create an owner workspace for staff.
+  const meta=user.user_metadata||{};
+  const invitedBusinessId=meta.business_id||meta.businessId||null;
+  if(invitedBusinessId){
+    const {data:staffBusiness,error:staffBusinessError}=await client.from('businesses').select('*').eq('id',invitedBusinessId).maybeSingle();
+    if(staffBusinessError)throw staffBusinessError;
+    if(!staffBusiness)throw Error('Your invited business workspace could not be found. Ask the owner to check your team membership.');
+    business=staffBusiness;return;
+  }
+  const {data:membership,error:membershipError}=await client.from('experience_staff').select('business_id').eq('user_id',user.id).limit(1).maybeSingle();
+  if(membershipError)throw membershipError;
+  if(membership?.business_id){
+    const {data:staffBusiness,error:staffBusinessError}=await client.from('businesses').select('*').eq('id',membership.business_id).maybeSingle();
+    if(staffBusinessError)throw staffBusinessError;
+    if(!staffBusiness)throw Error('Your team membership exists, but its business workspace could not be loaded.');
+    business=staffBusiness;return;
+  }
+  const {data:owned,error:ownedError}=await client.from('businesses').select('*').eq('owner_id',user.id).limit(1).maybeSingle();
+  if(ownedError)throw ownedError;
+  if(owned){business=owned;return;}
+  // Only genuine owner sign-ups may create a business. Staff must not fall through here.
+  const ownerName=name||meta.business_name||'';
+  if(!ownerName)throw Error('No business workspace is linked to this account. Please ask the business owner to resend your staff invitation.');
+  const slug=(crypto.randomUUID?crypto.randomUUID():`${Date.now()}-${Math.random().toString(36).slice(2)}`).replaceAll('-','').slice(0,24);
+  const {data:created,error:createError}=await client.from('businesses').insert({owner_id:user.id,name:ownerName,feedback_slug:slug,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC'}).select().single();
+  if(createError)throw createError;business=created;
+}
 function setPage(page){if(!pageInfo[page])page='overview';document.querySelectorAll('.page').forEach(x=>x.classList.toggle('active',x.id===`page-${page}`));document.querySelectorAll('#mainNav a').forEach(x=>x.classList.toggle('active',x.dataset.page===page));$('#pageTitle').textContent=pageInfo[page][0];$('#pageSubtitle').textContent=pageInfo[page][1];if(location.hash!==`#${page}`)history.replaceState(null,'',`#${page}`)}
 $('#mainNav').addEventListener('click',e=>{const a=e.target.closest('a[data-page]');if(a){e.preventDefault();setPage(a.dataset.page)}});document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=>setPage(b.dataset.go)));
 async function showApp(){const {data:{user},error}=await client.auth.getUser();if(error||!user)return showAuth();await ensureBusiness(user);$('#authScreen').hidden=true;$('#appShell').hidden=false;$('#businessLabel').textContent=business.name.toUpperCase();const url=publicUrl();$('#publicFeedbackUrl').value=url;$('#settingsFeedbackUrl').value=url;$('#settingsForm').elements.name.value=business.name||'';$('#settingsForm').elements.timezone.value=business.timezone||'Asia/Kolkata';setPage(location.hash.slice(1)||'overview');await loadDashboard()}
@@ -82,27 +109,35 @@ if(coreReminderForm){
 const oldSetPage=setPage;setPage=function(page){oldSetPage(page);if(page==='reminders')loadReminders();if(page==='locations')loadLocations();if(page==='team')loadTeam();if(page==='reports')renderPhase3Reports()};
 async function copyField(id,btn){try{await navigator.clipboard.writeText($(id).value);const old=btn.textContent;btn.textContent='Copied!';setTimeout(()=>btn.textContent=old,1600)}catch{$(id).select();document.execCommand('copy')}}$('#copyFeedbackUrl').addEventListener('click',e=>copyField('#publicFeedbackUrl',e.currentTarget));$('#copySettingsUrl').addEventListener('click',e=>copyField('#settingsFeedbackUrl',e.currentTarget));
 async function showPublicFeedback(){ $('#publicFeedbackScreen').hidden=false;$('#authScreen').hidden=true;$('#appShell').hidden=true;const slug=new URLSearchParams(location.search).get('feedback');if(!slug){say($('#publicMessage'),'This feedback link is incomplete.',true);$('#publicSubmit').disabled=true;return}const publicForm=$('#publicFeedbackForm');publicForm.addEventListener('submit',async e=>{e.preventDefault();const form=e.currentTarget;const f=new FormData(form),payload={slug,name:String(f.get('name')||'').trim(),email:String(f.get('email')||'').trim()||null,rating:Number(f.get('rating')),message:String(f.get('message')||'').trim()},btn=$('#publicSubmit');btn.disabled=true;say($('#publicMessage'),'Sending your feedback…');try{const {data,error}=await client.functions.invoke('public-feedback',{body:payload});if(error)throw error;if(!data?.ok)throw Error(data?.error||'Feedback could not be submitted.');form.reset();say($('#publicMessage'),'Thank you. Your feedback has been shared with the business.');form.querySelectorAll('input,textarea,select,button').forEach(el=>el.disabled=true)}catch(err){say($('#publicMessage'),err.message||'Could not send feedback. Please try again.',true);btn.disabled=false}})}
-function authLinkType(){const hash=new URLSearchParams(location.hash.replace(/^#/,'')).get('type');const query=new URLSearchParams(location.search).get('type');return hash||query||''}
+function authLinkType(){const hash=new URLSearchParams(location.hash.replace(/^#/,''));const query=new URLSearchParams(location.search);return hash.get('type')||query.get('type')||''}
+async function processAuthCallback(){
+  const query=new URLSearchParams(location.search);
+  const hash=new URLSearchParams(location.hash.replace(/^#/,''));
+  const code=query.get('code');
+  const tokenHash=query.get('token_hash');
+  const type=query.get('type')||hash.get('type')||(tokenHash?'invite':'');
+  if(code){const {error}=await client.auth.exchangeCodeForSession(code);if(error)throw error;}
+  else if(tokenHash){const {error}=await client.auth.verifyOtp({token_hash:tokenHash,type});if(error)throw error;}
+  else if(hash.get('access_token')&&hash.get('refresh_token')){const {error}=await client.auth.setSession({access_token:hash.get('access_token'),refresh_token:hash.get('refresh_token')});if(error)throw error;}
+  const {data:{session},error}=await client.auth.getSession();if(error)throw error;
+  return {session,isInvite:type==='invite'||authLinkType()==='invite'||!!(session?.user?.user_metadata?.experience_role)};
+}
 function showInvitePasswordSetup(){
-  const auth=$('#authScreen');
-  const oldForm=$('#authForm'); if(oldForm) oldForm.hidden=true;
-  const switcher=$('#switchText')?.parentElement; if(switcher) switcher.hidden=true;
+  const auth=$('#authScreen');const oldForm=$('#authForm');if(oldForm)oldForm.hidden=true;
+  const switcher=$('#switchText')?.parentElement;if(switcher)switcher.hidden=true;
   let panel=$('#invitePasswordPanel');
-  if(!panel){
-    panel=document.createElement('section'); panel.id='invitePasswordPanel'; panel.className='panel';
-    panel.innerHTML=`<h2>Set your staff password</h2><p>Your invitation is verified. Create a password to finish activating your ExperienceLoop staff account.</p><form id="invitePasswordForm" class="settings-form"><label>New password<input name="password" type="password" minlength="8" autocomplete="new-password" required placeholder="At least 8 characters"></label><label>Confirm password<input name="confirm" type="password" minlength="8" autocomplete="new-password" required placeholder="Re-enter password"></label><button type="submit">Activate staff account</button><p id="invitePasswordMessage" class="message" role="status"></p></form>`;
-    auth.append(panel);
-    $('#invitePasswordForm').addEventListener('submit',async e=>{
-      e.preventDefault(); const f=new FormData(e.currentTarget); const password=String(f.get('password')||''); const confirm=String(f.get('confirm')||''); const msg=$('#invitePasswordMessage'); const btn=e.currentTarget.querySelector('button');
-      if(password.length<8){say(msg,'Password must be at least 8 characters.',true);return}
-      if(password!==confirm){say(msg,'Passwords do not match.',true);return}
-      btn.disabled=true; say(msg,'Activating your account…');
-      try{const {data:{session},error:sessionError}=await client.auth.getSession();if(sessionError)throw sessionError;if(!session)throw Error('Invitation session is missing or expired. Ask the workspace owner to send a new invitation.');const {error}=await client.auth.updateUser({password});if(error)throw error;history.replaceState(null,'',location.pathname+location.search);panel.remove();if(oldForm)oldForm.hidden=false;if(switcher)switcher.hidden=false;await showApp();alert('Staff account activated. You are now signed in.');}
-      catch(err){say(msg,err.message||'Could not activate account.',true)}finally{btn.disabled=false}
-    });
+  if(!panel){panel=document.createElement('section');panel.id='invitePasswordPanel';panel.className='panel';panel.innerHTML=`<h2>Set your staff password</h2><p>Your invitation is verified. Create a password to activate your ExperienceLoop staff account.</p><form id="invitePasswordForm" class="settings-form"><label>New password<input name="password" type="password" minlength="8" autocomplete="new-password" required placeholder="At least 8 characters"></label><label>Confirm password<input name="confirm" type="password" minlength="8" autocomplete="new-password" required placeholder="Re-enter password"></label><button type="submit">Activate staff account</button><p id="invitePasswordMessage" class="message" role="status"></p></form>`;auth.append(panel);
+    $('#invitePasswordForm').addEventListener('submit',async e=>{e.preventDefault();const f=new FormData(e.currentTarget),password=String(f.get('password')||''),confirm=String(f.get('confirm')||''),msg=$('#invitePasswordMessage'),btn=e.currentTarget.querySelector('button');if(password.length<8){say(msg,'Password must be at least 8 characters.',true);return}if(password!==confirm){say(msg,'Passwords do not match.',true);return}btn.disabled=true;say(msg,'Activating your account…');try{const {data:{session},error:se}=await client.auth.getSession();if(se)throw se;if(!session)throw Error('Invitation verification is no longer active. Ask the owner to send a fresh invitation.');const {error}=await client.auth.updateUser({password});if(error)throw error;history.replaceState(null,'',location.pathname+location.hash);await showApp();panel.remove();alert('Staff account activated. You are now signed in.')}catch(err){say(msg,err.message||'Could not activate account.',true)}finally{btn.disabled=false}});
   }
   panel.hidden=false;
 }
 async function signOut(){await client.auth.signOut();business=null;showAuth()}$('#signOut').addEventListener('click',signOut);$('#settingsSignOut').addEventListener('click',signOut);
 client.auth.onAuthStateChange((_event,session)=>{if(!session)showAuth()});
-(async()=>{if(new URLSearchParams(location.search).has('feedback'))return showPublicFeedback();const {data:{session},error}=await client.auth.getSession();if(error){showAuth();return}if(authLinkType()==='invite'){if(session)showInvitePasswordSetup();else{showAuth();say($('#authMessage'),'Invitation session could not be verified. Open the newest invitation email link, or ask the owner to resend it.',true)}return}if(session){try{await showApp()}catch(err){alert(`Could not load your business: ${err.message}`)}}else showAuth()})();
+(async()=>{
+  if(new URLSearchParams(location.search).has('feedback'))return showPublicFeedback();
+  try{
+    const {session,isInvite}=await processAuthCallback();
+    if(isInvite){if(session){showInvitePasswordSetup();return;}showAuth();say($('#authMessage'),'This invitation link has expired or could not be verified. Ask the workspace owner to send a new invitation.',true);return;}
+    if(session){await showApp();}else showAuth();
+  }catch(err){showAuth();say($('#authMessage'),err.message||'Invitation verification failed. Ask the workspace owner to send a new invitation.',true);}
+})();
